@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 from aml.db import create_schema, insert_transaction
+from aml.engine import AMLEngine
 from aml.normalize import normalize_transaction
 
 
@@ -103,3 +104,78 @@ def test_normalize_transaction_rejects_naive_timestamp_and_non_positive_amount()
 
     with pytest.raises(ValueError, match="positive"):
         normalize_transaction(zero_amount_tx)
+
+
+def test_engine_ingest_quarantines_malformed_rows_without_halting_valid_rows() -> None:
+    """Verify malformed rows go to quarantine while valid rows in the same batch still insert."""
+    engine = AMLEngine(db_path=":memory:")
+    batch = [
+        {
+            "tx_id": "TX_200",
+            "customer_id": "CUST_200",
+            "timestamp": "2026-12-14T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 5000.0,
+        },
+        {
+            "tx_id": "TX_BAD",
+            "customer_id": "CUST_200",
+            "timestamp": "2026-12-14T10:05:00",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 5000.0,
+        },
+        {
+            "tx_id": "TX_201",
+            "customer_id": "CUST_201",
+            "timestamp": "2026-12-14T10:10:00Z",
+            "tx_type": "wire",
+            "direction": "outbound",
+            "channel": "online",
+            "country": "GB",
+            "amount": 2500.0,
+        },
+    ]
+
+    summary = engine.ingest(batch)
+    quarantined_rows = engine.conn.execute(
+        "SELECT tx_id, error_reason FROM quarantined_transactions"
+    ).fetchall()
+
+    assert summary["total_rows"] == 3
+    assert summary["inserted"] == 2
+    assert summary["quarantined"] == 1
+    assert len(quarantined_rows) == 1
+    assert quarantined_rows[0]["tx_id"] == "TX_BAD"
+    engine.close()
+
+
+def test_engine_ingest_records_ingest_run_and_skips_duplicates() -> None:
+    """Verify replaying a batch skips duplicate tx_id rows and logs each ingest run."""
+    engine = AMLEngine(db_path=":memory:")
+    row = {
+        "tx_id": "TX_300",
+        "customer_id": "CUST_300",
+        "timestamp": "2026-12-14T11:00:00Z",
+        "tx_type": "ach",
+        "direction": "inbound",
+        "channel": "online",
+        "country": "US",
+        "amount": 1200.0,
+    }
+
+    first_summary = engine.ingest([row])
+    second_summary = engine.ingest([row])
+    run_count = engine.conn.execute("SELECT COUNT(*) FROM ingest_runs").fetchone()[0]
+
+    assert first_summary["inserted"] == 1
+    assert first_summary["duplicates_skipped"] == 0
+    assert second_summary["inserted"] == 0
+    assert second_summary["duplicates_skipped"] == 1
+    assert run_count == 2
+    engine.close()

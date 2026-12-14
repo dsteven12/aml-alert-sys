@@ -4,6 +4,7 @@ Provides connection setup, 5-table schema creation, and idempotent transaction i
 """
 
 from pathlib import Path
+import json
 import sqlite3
 from typing import Any
 
@@ -115,3 +116,46 @@ def insert_transaction(conn: sqlite3.Connection, tx: dict[str, Any]) -> bool:
         ),
     )
     return cur.rowcount > 0
+
+
+def quarantine_transaction(
+    conn: sqlite3.Connection,
+    raw_row: Any,
+    error_reason: str,
+    quarantined_at: str,
+) -> None:
+    """Store one malformed transaction payload in quarantined_transactions for audit inspection.
+
+    Extracts tx_id when present, serializes raw_row to JSON, and writes the failure reason with a UTC timestamp.
+    """
+    raw_tx_id = raw_row.get("tx_id") if isinstance(raw_row, dict) else None
+    tx_id = str(raw_tx_id).strip() if raw_tx_id is not None else None
+    payload = json.dumps(raw_row, sort_keys=True, default=str)
+    conn.execute(
+        """INSERT INTO quarantined_transactions (tx_id, raw_payload, error_reason, quarantined_at)
+           VALUES (?, ?, ?, ?)""",
+        (tx_id or None, payload, error_reason, quarantined_at),
+    )
+
+
+def record_ingest_run(
+    conn: sqlite3.Connection,
+    total_rows: int,
+    inserted: int,
+    duplicates_skipped: int,
+    quarantined: int,
+    alerts_created: int,
+    cases_opened: int,
+    created_at: str,
+) -> int:
+    """Record summary metrics for one completed batch ingest run.
+
+    Inserts row counts, alert counts, and case counts into ingest_runs and returns the new run_id.
+    """
+    cur = conn.execute(
+        """INSERT INTO ingest_runs
+           (total_rows, inserted, duplicates_skipped, quarantined, alerts_created, cases_opened, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (total_rows, inserted, duplicates_skipped, quarantined, alerts_created, cases_opened, created_at),
+    )
+    return int(cur.lastrowid)
