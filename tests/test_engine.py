@@ -7,6 +7,7 @@ import pytest
 from aml.db import create_schema, insert_transaction
 from aml.engine import AMLEngine
 from aml.normalize import normalize_transaction
+from aml.ruleset import compute_ruleset_hash, load_ruleset, validate_ruleset
 
 
 def test_create_schema_creates_five_core_tables() -> None:
@@ -179,3 +180,37 @@ def test_engine_ingest_records_ingest_run_and_skips_duplicates() -> None:
     assert second_summary["duplicates_skipped"] == 1
     assert run_count == 2
     engine.close()
+
+
+def test_validate_ruleset_rejects_boolean_window_days_and_bad_operator() -> None:
+    """Verify gatekeeper rejects bool window_days and unsupported condition operators."""
+    bool_window_rules = {
+        "aggregates": {"bad_agg": {"metric": "count", "window_days": True}},
+        "rules": [],
+    }
+    bad_op_rules = {
+        "aggregates": {},
+        "rules": [
+            {
+                "id": "RULE_BAD_OP",
+                "severity": "HIGH",
+                "logic": "ALL",
+                "conditions": [{"field": "country", "op": "contains", "value": "IR"}],
+            }
+        ],
+    }
+
+    with pytest.raises(ValueError, match="window_days"):
+        validate_ruleset(bool_window_rules)
+
+    with pytest.raises(ValueError, match="Unsupported operator"):
+        validate_ruleset(bad_op_rules)
+
+
+def test_load_ruleset_returns_deterministic_sha256_hash() -> None:
+    """Verify load_ruleset validates config/rules.yaml and produces a stable 64-char SHA-256 hash."""
+    ruleset, ruleset_hash = load_ruleset("config/rules.yaml")
+
+    assert len(ruleset["rules"]) == 2
+    assert len(ruleset_hash) == 64
+    assert ruleset_hash == compute_ruleset_hash(ruleset)
