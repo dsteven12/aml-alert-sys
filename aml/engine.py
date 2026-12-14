@@ -18,7 +18,7 @@ from aml.db import (
     record_ingest_run,
 )
 from aml.normalize import normalize_transaction
-from aml.ruleset import evaluate_rule, load_ruleset
+from aml.ruleset import evaluate_rule, load_ruleset, normalize_value
 
 
 def _utc_now_iso() -> str:
@@ -178,7 +178,7 @@ class AMLEngine:
             for field in ("tx_type", "direction", "channel", "country"):
                 if agg_def.get(field) is not None:
                     clauses.append(f"{field} = ?")
-                    params.append(agg_def[field])
+                    params.append(normalize_value(field, agg_def[field]))
             if agg_def.get("min_amount") is not None:
                 clauses.append("amount >= ?")
                 params.append(float(agg_def["min_amount"]))

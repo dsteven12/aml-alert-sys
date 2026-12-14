@@ -443,3 +443,31 @@ rules:
     assert evidence["evaluated_metrics"]["structuring_tx_count_5d"] == 3.0
     assert evidence["contributing_tx_ids"] == ["TX_S1", "TX_S2", "TX_S3"]
     engine.close()
+
+
+def test_compute_aggregate_normalizes_mixed_case_filter_values() -> None:
+    """Verify aggregate filters normalize mixed-case YAML values to match stored rows."""
+    engine = AMLEngine(db_path=":memory:")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_NORM_AGG",
+                "customer_id": "CUST_NORM",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "us",
+                "amount": 9000.0,
+            }
+        ]
+    )
+
+    value, ids = engine.compute_aggregate(
+        {"customer_id": "CUST_NORM", "timestamp": "2026-12-14T10:00:00+00:00"},
+        {"metric": "count", "window_days": 5, "tx_type": "Cash_Deposit", "country": "us"},
+    )
+
+    assert value == 1.0
+    assert ids == ["TX_NORM_AGG"]
+    engine.close()
