@@ -2,7 +2,10 @@
 
 import sqlite3
 
+import pytest
+
 from aml.db import create_schema, insert_transaction
+from aml.normalize import normalize_transaction
 
 
 def test_create_schema_creates_five_core_tables() -> None:
@@ -49,3 +52,54 @@ def test_insert_transaction_is_idempotent_on_duplicate_tx_id() -> None:
     assert first_inserted is True
     assert second_inserted is False
     assert row_count == 1
+
+
+def test_normalize_transaction_converts_offset_timestamp_and_canonicalizes_fields() -> None:
+    """Verify normalize_transaction aligns offsets to UTC and normalizes text fields."""
+    raw = {
+        "tx_id": " TX_100 ",
+        "customer_id": " CUST_100 ",
+        "timestamp": "2026-12-14T08:30:00-05:00",
+        "tx_type": " Cash_Deposit ",
+        "direction": " INBOUND ",
+        "channel": " Branch ",
+        "country": " us ",
+        "amount": "9250.5",
+    }
+
+    normalized = normalize_transaction(raw)
+
+    assert normalized["tx_id"] == "TX_100"
+    assert normalized["customer_id"] == "CUST_100"
+    assert normalized["timestamp"] == "2026-12-14T13:30:00+00:00"
+    assert normalized["tx_type"] == "cash_deposit"
+    assert normalized["direction"] == "inbound"
+    assert normalized["channel"] == "branch"
+    assert normalized["country"] == "US"
+    assert normalized["amount"] == 9250.5
+
+
+def test_normalize_transaction_rejects_naive_timestamp_and_non_positive_amount() -> None:
+    """Verify naive timestamps and non-positive amounts raise ValueError for quarantine."""
+    naive_tx = {
+        "tx_id": "TX_101",
+        "customer_id": "CUST_101",
+        "timestamp": "2026-12-14T10:00:00",
+        "tx_type": "cash_deposit",
+        "direction": "inbound",
+        "channel": "branch",
+        "country": "US",
+        "amount": 500.0,
+    }
+    zero_amount_tx = {
+        **naive_tx,
+        "tx_id": "TX_102",
+        "timestamp": "2026-12-14T10:00:00Z",
+        "amount": 0,
+    }
+
+    with pytest.raises(ValueError, match="timezone"):
+        normalize_transaction(naive_tx)
+
+    with pytest.raises(ValueError, match="positive"):
+        normalize_transaction(zero_amount_tx)
