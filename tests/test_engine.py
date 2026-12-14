@@ -1,5 +1,6 @@
 """Unit tests for the AML Transaction Monitoring Engine core slices."""
 
+import json
 import sqlite3
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from aml.db import create_schema, insert_transaction
 from aml.engine import AMLEngine
 from aml.normalize import normalize_transaction
+from aml.ruleset import compute_ruleset_hash, evaluate_rule, load_ruleset, validate_ruleset
 
 
 def test_create_schema_creates_five_core_tables() -> None:
@@ -178,4 +180,294 @@ def test_engine_ingest_records_ingest_run_and_skips_duplicates() -> None:
     assert second_summary["inserted"] == 0
     assert second_summary["duplicates_skipped"] == 1
     assert run_count == 2
+    engine.close()
+
+
+def test_validate_ruleset_rejects_boolean_window_days_and_bad_operator() -> None:
+    """Verify gatekeeper rejects bool window_days and unsupported condition operators."""
+    bool_window_rules = {
+        "aggregates": {"bad_agg": {"metric": "count", "window_days": True}},
+        "rules": [],
+    }
+    bad_op_rules = {
+        "aggregates": {},
+        "rules": [
+            {
+                "id": "RULE_BAD_OP",
+                "severity": "HIGH",
+                "logic": "ALL",
+                "conditions": [{"field": "country", "op": "contains", "value": "IR"}],
+            }
+        ],
+    }
+
+    with pytest.raises(ValueError, match="window_days"):
+        validate_ruleset(bool_window_rules)
+
+    with pytest.raises(ValueError, match="Unsupported operator"):
+        validate_ruleset(bad_op_rules)
+
+
+def test_load_ruleset_returns_deterministic_sha256_hash() -> None:
+    """Verify load_ruleset validates config/rules.yaml and produces a stable 64-char SHA-256 hash."""
+    ruleset, ruleset_hash = load_ruleset("config/rules.yaml")
+
+    assert len(ruleset["rules"]) == 2
+    assert len(ruleset_hash) == 64
+    assert ruleset_hash == compute_ruleset_hash(ruleset)
+
+
+def test_compute_aggregate_counts_inclusive_window_and_excludes_10000_ctr() -> None:
+    """Verify [T - window_days, T] is inclusive while max_amount excludes exact $10,000 CTR rows."""
+    engine = AMLEngine(db_path=":memory:")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_OUTSIDE",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-09T11:59:59Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9000.0,
+            },
+            {
+                "tx_id": "TX_BOUNDARY_IN",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-09T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9000.0,
+            },
+            {
+                "tx_id": "TX_CTR_EXCLUDED",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-13T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 10000.0,
+            },
+            {
+                "tx_id": "TX_CURRENT",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-14T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9500.0,
+            },
+        ]
+    )
+
+    agg_def = {
+        "metric": "count",
+        "window_days": 5,
+        "tx_type": "cash_deposit",
+        "min_amount": 8000,
+        "max_amount": 10000,
+    }
+    current_tx = {
+        "tx_id": "TX_CURRENT",
+        "customer_id": "CUST_WIN",
+        "timestamp": "2026-12-14T12:00:00+00:00",
+    }
+
+    value, contributing_ids = engine.compute_aggregate(current_tx, agg_def)
+
+    assert value == 2.0
+    assert contributing_ids == ["TX_BOUNDARY_IN", "TX_CURRENT"]
+    engine.close()
+
+
+def test_compute_aggregate_handles_sum_and_zero_denominator_ratio() -> None:
+    """Verify sum totals matching rows and ratio returns 0.0 when window total is zero."""
+    engine = AMLEngine(db_path=":memory:")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_SUM_1",
+                "customer_id": "CUST_SUM",
+                "timestamp": "2026-12-12T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "US",
+                "amount": 3000.0,
+            },
+            {
+                "tx_id": "TX_SUM_2",
+                "customer_id": "CUST_SUM",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "US",
+                "amount": 4500.0,
+            },
+        ]
+    )
+
+    sum_val, sum_ids = engine.compute_aggregate(
+        {"customer_id": "CUST_SUM", "timestamp": "2026-12-14T10:00:00+00:00"},
+        {"metric": "sum", "window_days": 5, "tx_type": "wire"},
+    )
+    ratio_val, ratio_ids = engine.compute_aggregate(
+        {"customer_id": "CUST_EMPTY", "timestamp": "2026-12-14T10:00:00+00:00"},
+        {"metric": "ratio", "window_days": 5, "tx_type": "wire"},
+    )
+
+    assert sum_val == 7500.0
+    assert sum_ids == ["TX_SUM_1", "TX_SUM_2"]
+    assert ratio_val == 0.0
+    assert ratio_ids == []
+    engine.close()
+
+
+def test_evaluate_rule_captures_all_conditions_without_short_circuiting() -> None:
+    """Verify evaluate_rule records every condition outcome even when the first condition fails."""
+    rule = {
+        "id": "RULE_TEST",
+        "logic": "ALL",
+        "conditions": [
+            {"field": "tx_type", "op": "==", "value": "WIRE"},
+            {"field": "amount", "op": ">=", "value": 1000},
+        ],
+    }
+    context = {"tx_type": "cash_deposit", "amount": 5000.0}
+
+    fired, results = evaluate_rule(rule, context)
+
+    assert fired is False
+    assert len(results) == 2
+    assert results[0]["passed"] is False
+    assert results[1]["passed"] is True
+
+
+def test_engine_ingest_creates_alert_with_evidence_json_and_skips_disabled_rule(tmp_path) -> None:
+    """Verify 3 structuring deposits trigger an alert with evidence_json while disabled rules are skipped."""
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(
+        """version: "1.0.0"
+aggregates:
+  structuring_tx_count_5d:
+    metric: "count"
+    window_days: 5
+    tx_type: "cash_deposit"
+    min_amount: 8000
+    max_amount: 10000
+rules:
+  - id: "RULE_STRUCTURING_5D"
+    name: "Cash Structuring"
+    typology: "STRUCTURING"
+    severity: "HIGH"
+    enabled: true
+    rule_version: 2
+    logic: "ALL"
+    conditions:
+      - field: "tx_type"
+        op: "=="
+        value: "cash_deposit"
+      - field: "amount"
+        op: ">="
+        value: 8000
+      - field: "amount"
+        op: "<"
+        value: 10000
+      - field: "structuring_tx_count_5d"
+        op: ">="
+        value: 3
+  - id: "RULE_DISABLED"
+    name: "Disabled Rule"
+    typology: "STRUCTURING"
+    severity: "LOW"
+    enabled: false
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "amount"
+        op: ">="
+        value: 1
+""",
+        encoding="utf-8",
+    )
+    engine = AMLEngine(db_path=":memory:", rules_path=rules_file)
+    batch = [
+        {
+            "tx_id": "TX_S1",
+            "customer_id": "CUST_S",
+            "timestamp": "2026-12-10T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 8500.0,
+        },
+        {
+            "tx_id": "TX_S2",
+            "customer_id": "CUST_S",
+            "timestamp": "2026-12-12T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9100.0,
+        },
+        {
+            "tx_id": "TX_S3",
+            "customer_id": "CUST_S",
+            "timestamp": "2026-12-14T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9400.0,
+        },
+    ]
+
+    summary = engine.ingest(batch)
+    alert_rows = engine.conn.execute("SELECT * FROM alerts").fetchall()
+
+    assert summary["alerts_created"] == 1
+    assert len(alert_rows) == 1
+    assert alert_rows[0]["alert_id"] == "ALT_RULE_STRUCTURING_5D_v2_TX_S3"
+    evidence = json.loads(alert_rows[0]["evidence_json"])
+    assert evidence["ruleset_hash"] == engine.ruleset_hash
+    assert evidence["rule_version"] == 2
+    assert len(evidence["condition_results"]) == 4
+    assert evidence["evaluated_metrics"]["structuring_tx_count_5d"] == 3.0
+    assert evidence["contributing_tx_ids"] == ["TX_S1", "TX_S2", "TX_S3"]
+    engine.close()
+
+
+def test_compute_aggregate_normalizes_mixed_case_filter_values() -> None:
+    """Verify aggregate filters normalize mixed-case YAML values to match stored rows."""
+    engine = AMLEngine(db_path=":memory:")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_NORM_AGG",
+                "customer_id": "CUST_NORM",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "us",
+                "amount": 9000.0,
+            }
+        ]
+    )
+
+    value, ids = engine.compute_aggregate(
+        {"customer_id": "CUST_NORM", "timestamp": "2026-12-14T10:00:00+00:00"},
+        {"metric": "count", "window_days": 5, "tx_type": "Cash_Deposit", "country": "us"},
+    )
+
+    assert value == 1.0
+    assert ids == ["TX_NORM_AGG"]
     engine.close()

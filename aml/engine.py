@@ -1,9 +1,10 @@
-"""Coordinate AML transaction ingestion, quarantine, and batch run tracking.
+"""Coordinate AML transaction ingestion, quarantine, rolling aggregates, and alert generation.
 
 Provides AMLEngine with thread-safe SQLite access via RLock.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import threading
 from typing import Any
@@ -11,11 +12,13 @@ from typing import Any
 from aml.db import (
     create_schema,
     get_connection,
+    insert_alert,
     insert_transaction,
     quarantine_transaction,
     record_ingest_run,
 )
 from aml.normalize import normalize_transaction
+from aml.ruleset import evaluate_rule, load_ruleset, normalize_value
 
 
 def _utc_now_iso() -> str:
@@ -37,6 +40,10 @@ class AMLEngine:
         self.lock = threading.RLock()
         self.conn = get_connection(db_path)
         create_schema(self.conn)
+        self.ruleset: dict[str, Any] | None = None
+        self.ruleset_hash: str | None = None
+        if self.rules_path is not None:
+            self.ruleset, self.ruleset_hash = load_ruleset(self.rules_path)
 
     def ingest(self, rows: list[dict[str, Any]]) -> dict[str, int]:
         """Validate, store, and track a batch of raw transaction records.
@@ -47,6 +54,7 @@ class AMLEngine:
             inserted = 0
             duplicates_skipped = 0
             quarantined = 0
+            alerts_created = 0
             now_iso = _utc_now_iso()
 
             # 1. Normalize each row and route invalid payloads to quarantine without stopping the batch.
@@ -61,17 +69,20 @@ class AMLEngine:
                 # 2. Insert valid normalized rows idempotently so batch replays do not duplicate transactions.
                 if insert_transaction(self.conn, normalized):
                     inserted += 1
+                    # 3. Evaluate enabled rules for newly inserted rows and persist audit-proof alerts.
+                    if self.ruleset is not None:
+                        alerts_created += self._evaluate_transaction(normalized, now_iso)
                 else:
                     duplicates_skipped += 1
 
-            # 3. Record batch summary metrics and commit the entire ingest unit atomically.
+            # 4. Record batch summary metrics and commit the entire ingest unit atomically.
             record_ingest_run(
                 self.conn,
                 total_rows=len(rows),
                 inserted=inserted,
                 duplicates_skipped=duplicates_skipped,
                 quarantined=quarantined,
-                alerts_created=0,
+                alerts_created=alerts_created,
                 cases_opened=0,
                 created_at=now_iso,
             )
@@ -82,9 +93,162 @@ class AMLEngine:
                 "inserted": inserted,
                 "duplicates_skipped": duplicates_skipped,
                 "quarantined": quarantined,
-                "alerts_created": 0,
+                "alerts_created": alerts_created,
                 "cases_opened": 0,
             }
+
+    def _evaluate_transaction(self, tx: dict[str, Any], now_iso: str) -> int:
+        """Compute rolling aggregates and evaluate every enabled rule for one inserted transaction.
+
+        Captures full condition results and contributing transaction IDs inside alerts.evidence_json.
+        """
+        assert self.ruleset is not None and self.ruleset_hash is not None
+        aggregates = self.ruleset.get("aggregates", {})
+
+        # 1. Compute all rolling-window aggregates once per transaction for reuse across rules.
+        evaluated_metrics: dict[str, float] = {}
+        agg_contributing: dict[str, list[str]] = {}
+        for agg_name, agg_def in aggregates.items():
+            val, tx_ids = self.compute_aggregate(tx, agg_def)
+            evaluated_metrics[agg_name] = val
+            agg_contributing[agg_name] = tx_ids
+
+        # 2. Evaluate every enabled rule without short-circuiting so evidence records full pass/fail proof.
+        context = {**tx, **evaluated_metrics}
+        created = 0
+        for rule in self.ruleset.get("rules", []):
+            # Skip disabled rules so analysts can toggle rules off in YAML without deleting them.
+            if not rule.get("enabled", True):
+                continue
+            fired, condition_results = evaluate_rule(rule, context)
+            if not fired:
+                continue
+
+            # 3. Build and store an idempotent, audit-proof alert record for the triggered rule.
+            contributing_ids = self._collect_contributing_ids(rule, agg_contributing, tx["tx_id"])
+            alert_record = self._build_alert_record(
+                rule=rule,
+                tx=tx,
+                condition_results=condition_results,
+                aggregates=aggregates,
+                evaluated_metrics=evaluated_metrics,
+                contributing_ids=contributing_ids,
+                now_iso=now_iso,
+            )
+            if insert_alert(self.conn, alert_record):
+                created += 1
+        return created
+
+    @staticmethod
+    def _collect_contributing_ids(
+        rule: dict[str, Any],
+        agg_contributing: dict[str, list[str]],
+        tx_id: str,
+    ) -> list[str]:
+        """Collect ordered unique transaction IDs that contributed to a triggered rule."""
+        ordered_ids: dict[str, None] = {}
+        for cond in rule["conditions"]:
+            for cid in agg_contributing.get(cond["field"], ()):
+                ordered_ids[cid] = None
+        return list(ordered_ids) if ordered_ids else [tx_id]
+
+    def _build_alert_record(
+        self,
+        rule: dict[str, Any],
+        tx: dict[str, Any],
+        condition_results: list[dict[str, Any]],
+        aggregates: dict[str, Any],
+        evaluated_metrics: dict[str, float],
+        contributing_ids: list[str],
+        now_iso: str,
+    ) -> dict[str, Any]:
+        """Assemble one alert row with a self-contained evidence_json snapshot."""
+        assert self.ruleset_hash is not None
+        rule_version = int(rule.get("rule_version", 1))
+        evidence = {
+            "ruleset_hash": self.ruleset_hash,
+            "rule_version": rule_version,
+            "rule_conditions": rule["conditions"],
+            "condition_results": condition_results,
+            "aggregate_definitions": aggregates,
+            "evaluated_metrics": evaluated_metrics,
+            "contributing_tx_ids": contributing_ids,
+        }
+        return {
+            "alert_id": f"ALT_{rule['id']}_v{rule_version}_{tx['tx_id']}",
+            "case_id": None,
+            "rule_id": rule["id"],
+            "tx_id": tx["tx_id"],
+            "customer_id": tx["customer_id"],
+            "severity": rule["severity"],
+            "ruleset_hash": self.ruleset_hash,
+            "evidence_json": json.dumps(evidence, sort_keys=True),
+            "created_at": now_iso,
+        }
+
+    @staticmethod
+    def _build_window_query(
+        tx: dict[str, Any],
+        agg_def: dict[str, Any],
+        start_iso: str,
+        end_iso: str,
+    ) -> tuple[str, list[Any]]:
+        """Build a parameterized SQL query for matching transactions in [start_iso, end_iso]."""
+        clauses = ["customer_id = ?", "timestamp >= ?", "timestamp <= ?"]
+        params: list[Any] = [tx["customer_id"], start_iso, end_iso]
+        for field in ("tx_type", "direction", "channel", "country"):
+            if agg_def.get(field) is not None:
+                clauses.append(f"{field} = ?")
+                params.append(normalize_value(field, agg_def[field]))
+        if agg_def.get("min_amount") is not None:
+            clauses.append("amount >= ?")
+            params.append(float(agg_def["min_amount"]))
+        if agg_def.get("max_amount") is not None:
+            # Use strict < for max_amount so exact $10,000 CTR-reported deposits are excluded from structuring.
+            clauses.append("amount < ?")
+            params.append(float(agg_def["max_amount"]))
+        sql = (
+            "SELECT tx_id, amount FROM transactions "
+            f"WHERE {' AND '.join(clauses)} "
+            "ORDER BY timestamp ASC, tx_id ASC"
+        )
+        return sql, params
+
+    def compute_aggregate(self, tx: dict[str, Any], agg_def: dict[str, Any]) -> tuple[float, list[str]]:
+        """Compute one rolling-window aggregate metric and its contributing transaction IDs.
+
+        Queries [T - window_days, T] inclusive for the transaction customer using parameterized SQL filters.
+        """
+        with self.lock:
+            # 1. Compute inclusive UTC [T - window_days, T] bounds from the transaction timestamp.
+            end_dt = datetime.fromisoformat(tx["timestamp"])
+            start_dt = end_dt - timedelta(days=float(agg_def["window_days"]))
+            start_iso = start_dt.astimezone(timezone.utc).isoformat()
+            end_iso = end_dt.astimezone(timezone.utc).isoformat()
+
+            # 2. Fetch matching window rows via parameterized SQL.
+            sql, params = self._build_window_query(tx, agg_def, start_iso, end_iso)
+            rows = self.conn.execute(sql, params).fetchall()
+            contributing_ids = [row["tx_id"] for row in rows]
+            matching_sum = float(sum(row["amount"] for row in rows))
+
+            # 3. Compute the requested metric with a zero-denominator guard for ratio aggregates.
+            metric = agg_def["metric"]
+            if metric == "count":
+                return float(len(rows)), contributing_ids
+            if metric == "sum":
+                return matching_sum, contributing_ids
+
+            total_row = self.conn.execute(
+                """SELECT COALESCE(SUM(amount), 0.0) AS total_amount
+                   FROM transactions
+                   WHERE customer_id = ? AND timestamp >= ? AND timestamp <= ?""",
+                (tx["customer_id"], start_iso, end_iso),
+            ).fetchone()
+            total_amount = float(total_row["total_amount"])
+            # Return 0.0 when total window volume is zero so ratio aggregates never raise ZeroDivisionError.
+            ratio_value = matching_sum / total_amount if total_amount > 0 else 0.0
+            return ratio_value, contributing_ids
 
     def close(self) -> None:
         """Close the underlying SQLite connection safely under the engine lock."""

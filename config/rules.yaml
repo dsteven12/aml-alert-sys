@@ -1,0 +1,48 @@
+# Operators: >=, <=, ==, !=, >, <, in, not_in
+# Scoped v1 topologies: STRUCTURING and HIGH_RISK_JURISDICTION
+version: "1.0.0"
+
+aggregates:
+  structuring_tx_count_5d:
+    metric: "count"          # count | sum | ratio
+    window_days: 5
+    tx_type: "cash_deposit"
+    min_amount: 8000
+    max_amount: 10000
+
+rules:
+  - id: "RULE_STRUCTURING_5D"
+    name: "Cash Structuring (5-Day Rolling)"
+    typology: "STRUCTURING"
+    severity: "HIGH"
+    enabled: true
+    rule_version: 1
+    logic: "ALL"             # "ALL" (AND) | "ANY" (OR)
+    conditions:
+      - field: "tx_type"
+        op: "=="
+        value: "cash_deposit"
+      - field: "amount"
+        op: ">="
+        value: 8000
+      - field: "amount"
+        op: "<"
+        value: 10000
+      - field: "structuring_tx_count_5d"
+        op: ">="
+        value: 3
+
+  - id: "RULE_HIGH_RISK_JURISDICTION"
+    name: "High-Risk Jurisdiction Transfer"
+    typology: "HIGH_RISK_JURISDICTION"
+    severity: "CRITICAL"
+    enabled: true
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "country"
+        op: "in"
+        value: ["IR", "KP", "SY", "MM"]
+      - field: "amount"
+        op: ">="
+        value: 1000
