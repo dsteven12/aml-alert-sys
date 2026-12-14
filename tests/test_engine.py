@@ -1,0 +1,181 @@
+"""Unit tests for the AML Transaction Monitoring Engine core slices."""
+
+import sqlite3
+
+import pytest
+
+from aml.db import create_schema, insert_transaction
+from aml.engine import AMLEngine
+from aml.normalize import normalize_transaction
+
+
+def test_create_schema_creates_five_core_tables() -> None:
+    """Verify create_schema creates all five core SQLite tables."""
+    conn = sqlite3.connect(":memory:")
+    create_schema(conn)
+
+    rows = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    table_names = {row[0] for row in rows}
+
+    assert table_names == {
+        "transactions",
+        "quarantined_transactions",
+        "cases",
+        "alerts",
+        "ingest_runs",
+    }
+
+
+def test_insert_transaction_is_idempotent_on_duplicate_tx_id() -> None:
+    """Verify duplicate tx_id inserts return False without creating a second row."""
+    conn = sqlite3.connect(":memory:")
+    create_schema(conn)
+
+    tx = {
+        "tx_id": "TX_001",
+        "customer_id": "CUST_001",
+        "timestamp": "2026-12-14T10:00:00+00:00",
+        "tx_type": "cash_deposit",
+        "direction": "inbound",
+        "amount": 9200.0,
+        "country": "US",
+        "channel": "branch",
+        "counterparty_id": None,
+        "raw_json": '{"tx_id": "TX_001"}',
+    }
+
+    first_inserted = insert_transaction(conn, tx)
+    second_inserted = insert_transaction(conn, tx)
+    row_count = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+
+    assert first_inserted is True
+    assert second_inserted is False
+    assert row_count == 1
+
+
+def test_normalize_transaction_converts_offset_timestamp_and_canonicalizes_fields() -> None:
+    """Verify normalize_transaction aligns offsets to UTC and normalizes text fields."""
+    raw = {
+        "tx_id": " TX_100 ",
+        "customer_id": " CUST_100 ",
+        "timestamp": "2026-12-14T08:30:00-05:00",
+        "tx_type": " Cash_Deposit ",
+        "direction": " INBOUND ",
+        "channel": " Branch ",
+        "country": " us ",
+        "amount": "9250.5",
+    }
+
+    normalized = normalize_transaction(raw)
+
+    assert normalized["tx_id"] == "TX_100"
+    assert normalized["customer_id"] == "CUST_100"
+    assert normalized["timestamp"] == "2026-12-14T13:30:00+00:00"
+    assert normalized["tx_type"] == "cash_deposit"
+    assert normalized["direction"] == "inbound"
+    assert normalized["channel"] == "branch"
+    assert normalized["country"] == "US"
+    assert normalized["amount"] == 9250.5
+
+
+def test_normalize_transaction_rejects_naive_timestamp_and_non_positive_amount() -> None:
+    """Verify naive timestamps and non-positive amounts raise ValueError for quarantine."""
+    naive_tx = {
+        "tx_id": "TX_101",
+        "customer_id": "CUST_101",
+        "timestamp": "2026-12-14T10:00:00",
+        "tx_type": "cash_deposit",
+        "direction": "inbound",
+        "channel": "branch",
+        "country": "US",
+        "amount": 500.0,
+    }
+    zero_amount_tx = {
+        **naive_tx,
+        "tx_id": "TX_102",
+        "timestamp": "2026-12-14T10:00:00Z",
+        "amount": 0,
+    }
+
+    with pytest.raises(ValueError, match="timezone"):
+        normalize_transaction(naive_tx)
+
+    with pytest.raises(ValueError, match="positive"):
+        normalize_transaction(zero_amount_tx)
+
+
+def test_engine_ingest_quarantines_malformed_rows_without_halting_valid_rows() -> None:
+    """Verify malformed rows go to quarantine while valid rows in the same batch still insert."""
+    engine = AMLEngine(db_path=":memory:")
+    batch = [
+        {
+            "tx_id": "TX_200",
+            "customer_id": "CUST_200",
+            "timestamp": "2026-12-14T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 5000.0,
+        },
+        {
+            "tx_id": "TX_BAD",
+            "customer_id": "CUST_200",
+            "timestamp": "2026-12-14T10:05:00",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 5000.0,
+        },
+        {
+            "tx_id": "TX_201",
+            "customer_id": "CUST_201",
+            "timestamp": "2026-12-14T10:10:00Z",
+            "tx_type": "wire",
+            "direction": "outbound",
+            "channel": "online",
+            "country": "GB",
+            "amount": 2500.0,
+        },
+    ]
+
+    summary = engine.ingest(batch)
+    quarantined_rows = engine.conn.execute(
+        "SELECT tx_id, error_reason FROM quarantined_transactions"
+    ).fetchall()
+
+    assert summary["total_rows"] == 3
+    assert summary["inserted"] == 2
+    assert summary["quarantined"] == 1
+    assert len(quarantined_rows) == 1
+    assert quarantined_rows[0]["tx_id"] == "TX_BAD"
+    engine.close()
+
+
+def test_engine_ingest_records_ingest_run_and_skips_duplicates() -> None:
+    """Verify replaying a batch skips duplicate tx_id rows and logs each ingest run."""
+    engine = AMLEngine(db_path=":memory:")
+    row = {
+        "tx_id": "TX_300",
+        "customer_id": "CUST_300",
+        "timestamp": "2026-12-14T11:00:00Z",
+        "tx_type": "ach",
+        "direction": "inbound",
+        "channel": "online",
+        "country": "US",
+        "amount": 1200.0,
+    }
+
+    first_summary = engine.ingest([row])
+    second_summary = engine.ingest([row])
+    run_count = engine.conn.execute("SELECT COUNT(*) FROM ingest_runs").fetchone()[0]
+
+    assert first_summary["inserted"] == 1
+    assert first_summary["duplicates_skipped"] == 0
+    assert second_summary["inserted"] == 0
+    assert second_summary["duplicates_skipped"] == 1
+    assert run_count == 2
+    engine.close()
