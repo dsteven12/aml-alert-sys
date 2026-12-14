@@ -159,3 +159,29 @@ def record_ingest_run(
         (total_rows, inserted, duplicates_skipped, quarantined, alerts_created, cases_opened, created_at),
     )
     return int(cur.lastrowid)
+
+
+def insert_alert(conn: sqlite3.Connection, alert: dict[str, Any]) -> bool:
+    """Store one triggered alert with its evidence snapshot without duplicating on replay.
+
+    Uses ON CONFLICT(alert_id) DO NOTHING on version-scoped alert_id and returns True when inserted.
+    """
+    # Ignore duplicate alert_id values so replaying a batch with the same rule version stays idempotent.
+    cur = conn.execute(
+        """INSERT INTO alerts
+           (alert_id, case_id, rule_id, tx_id, customer_id, severity, ruleset_hash, evidence_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(alert_id) DO NOTHING""",
+        (
+            alert["alert_id"],
+            alert.get("case_id"),
+            alert["rule_id"],
+            alert["tx_id"],
+            alert["customer_id"],
+            alert["severity"],
+            alert["ruleset_hash"],
+            alert["evidence_json"],
+            alert["created_at"],
+        ),
+    )
+    return cur.rowcount > 0

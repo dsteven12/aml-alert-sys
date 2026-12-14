@@ -1,5 +1,6 @@
 """Unit tests for the AML Transaction Monitoring Engine core slices."""
 
+import json
 import sqlite3
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from aml.db import create_schema, insert_transaction
 from aml.engine import AMLEngine
 from aml.normalize import normalize_transaction
-from aml.ruleset import compute_ruleset_hash, load_ruleset, validate_ruleset
+from aml.ruleset import compute_ruleset_hash, evaluate_rule, load_ruleset, validate_ruleset
 
 
 def test_create_schema_creates_five_core_tables() -> None:
@@ -325,4 +326,120 @@ def test_compute_aggregate_handles_sum_and_zero_denominator_ratio() -> None:
     assert sum_ids == ["TX_SUM_1", "TX_SUM_2"]
     assert ratio_val == 0.0
     assert ratio_ids == []
+    engine.close()
+
+
+def test_evaluate_rule_captures_all_conditions_without_short_circuiting() -> None:
+    """Verify evaluate_rule records every condition outcome even when the first condition fails."""
+    rule = {
+        "id": "RULE_TEST",
+        "logic": "ALL",
+        "conditions": [
+            {"field": "tx_type", "op": "==", "value": "WIRE"},
+            {"field": "amount", "op": ">=", "value": 1000},
+        ],
+    }
+    context = {"tx_type": "cash_deposit", "amount": 5000.0}
+
+    fired, results = evaluate_rule(rule, context)
+
+    assert fired is False
+    assert len(results) == 2
+    assert results[0]["passed"] is False
+    assert results[1]["passed"] is True
+
+
+def test_engine_ingest_creates_alert_with_evidence_json_and_skips_disabled_rule(tmp_path) -> None:
+    """Verify 3 structuring deposits trigger an alert with evidence_json while disabled rules are skipped."""
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(
+        """version: "1.0.0"
+aggregates:
+  structuring_tx_count_5d:
+    metric: "count"
+    window_days: 5
+    tx_type: "cash_deposit"
+    min_amount: 8000
+    max_amount: 10000
+rules:
+  - id: "RULE_STRUCTURING_5D"
+    name: "Cash Structuring"
+    typology: "STRUCTURING"
+    severity: "HIGH"
+    enabled: true
+    rule_version: 2
+    logic: "ALL"
+    conditions:
+      - field: "tx_type"
+        op: "=="
+        value: "cash_deposit"
+      - field: "amount"
+        op: ">="
+        value: 8000
+      - field: "amount"
+        op: "<"
+        value: 10000
+      - field: "structuring_tx_count_5d"
+        op: ">="
+        value: 3
+  - id: "RULE_DISABLED"
+    name: "Disabled Rule"
+    typology: "STRUCTURING"
+    severity: "LOW"
+    enabled: false
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "amount"
+        op: ">="
+        value: 1
+""",
+        encoding="utf-8",
+    )
+    engine = AMLEngine(db_path=":memory:", rules_path=rules_file)
+    batch = [
+        {
+            "tx_id": "TX_S1",
+            "customer_id": "CUST_S",
+            "timestamp": "2026-12-10T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 8500.0,
+        },
+        {
+            "tx_id": "TX_S2",
+            "customer_id": "CUST_S",
+            "timestamp": "2026-12-12T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9100.0,
+        },
+        {
+            "tx_id": "TX_S3",
+            "customer_id": "CUST_S",
+            "timestamp": "2026-12-14T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9400.0,
+        },
+    ]
+
+    summary = engine.ingest(batch)
+    alert_rows = engine.conn.execute("SELECT * FROM alerts").fetchall()
+
+    assert summary["alerts_created"] == 1
+    assert len(alert_rows) == 1
+    assert alert_rows[0]["alert_id"] == "ALT_RULE_STRUCTURING_5D_v2_TX_S3"
+    evidence = json.loads(alert_rows[0]["evidence_json"])
+    assert evidence["ruleset_hash"] == engine.ruleset_hash
+    assert evidence["rule_version"] == 2
+    assert len(evidence["condition_results"]) == 4
+    assert evidence["evaluated_metrics"]["structuring_tx_count_5d"] == 3.0
+    assert evidence["contributing_tx_ids"] == ["TX_S1", "TX_S2", "TX_S3"]
     engine.close()

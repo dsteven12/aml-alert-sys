@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from aml.normalize import FIELD_NORMALIZERS
+
 OPS = {
     ">=": operator.ge,
     "<=": operator.le,
@@ -117,3 +119,52 @@ def load_ruleset(path: str | Path) -> tuple[dict[str, Any], str]:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     validated = validate_ruleset(raw)
     return validated, compute_ruleset_hash(validated)
+
+
+def normalize_value(field: str, value: Any) -> Any:
+    """Normalize a rule condition target using FIELD_NORMALIZERS so it matches stored transactions.
+
+    Applies string normalizers to scalar strings and each string item inside list, tuple, or set targets.
+    """
+    normalizer = FIELD_NORMALIZERS.get(field)
+    if normalizer is None:
+        return value
+    if isinstance(value, str):
+        return normalizer(value.strip())
+    if isinstance(value, (list, tuple, set)):
+        return [normalizer(item.strip()) if isinstance(item, str) else item for item in value]
+    return value
+
+
+def evaluate_rule(rule: dict[str, Any], context: dict[str, Any]) -> tuple[bool, list[dict[str, Any]]]:
+    """Check one rule against a transaction context and capture every condition outcome for audit evidence.
+
+    Evaluates all conditions in OPS without short-circuiting and applies ALL or ANY logic across results.
+    """
+    results: list[dict[str, Any]] = []
+    # 1. Evaluate every condition without short-circuiting so evidence_json records full pass/fail proof.
+    for cond in rule["conditions"]:
+        field = cond["field"]
+        actual = context.get(field)
+        # Normalize YAML literals with FIELD_NORMALIZERS so rule targets match canonical transaction values.
+        target = normalize_value(field, cond["value"])
+        passed = False
+        if actual is not None:
+            try:
+                passed = bool(OPS[cond["op"]](actual, target))
+            except TypeError:
+                passed = False
+        results.append(
+            {
+                "field": field,
+                "op": cond["op"],
+                "value": target,
+                "actual": actual,
+                "passed": passed,
+            }
+        )
+
+    # 2. Combine condition flags using the rule's ALL or ANY mode.
+    flags = [item["passed"] for item in results]
+    fired = all(flags) if rule.get("logic", "ALL") == "ALL" else any(flags)
+    return fired, results
