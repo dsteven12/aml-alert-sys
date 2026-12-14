@@ -214,3 +214,115 @@ def test_load_ruleset_returns_deterministic_sha256_hash() -> None:
     assert len(ruleset["rules"]) == 2
     assert len(ruleset_hash) == 64
     assert ruleset_hash == compute_ruleset_hash(ruleset)
+
+
+def test_compute_aggregate_counts_inclusive_window_and_excludes_10000_ctr() -> None:
+    """Verify [T - window_days, T] is inclusive while max_amount excludes exact $10,000 CTR rows."""
+    engine = AMLEngine(db_path=":memory:")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_OUTSIDE",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-09T11:59:59Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9000.0,
+            },
+            {
+                "tx_id": "TX_BOUNDARY_IN",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-09T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9000.0,
+            },
+            {
+                "tx_id": "TX_CTR_EXCLUDED",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-13T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 10000.0,
+            },
+            {
+                "tx_id": "TX_CURRENT",
+                "customer_id": "CUST_WIN",
+                "timestamp": "2026-12-14T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9500.0,
+            },
+        ]
+    )
+
+    agg_def = {
+        "metric": "count",
+        "window_days": 5,
+        "tx_type": "cash_deposit",
+        "min_amount": 8000,
+        "max_amount": 10000,
+    }
+    current_tx = {
+        "tx_id": "TX_CURRENT",
+        "customer_id": "CUST_WIN",
+        "timestamp": "2026-12-14T12:00:00+00:00",
+    }
+
+    value, contributing_ids = engine.compute_aggregate(current_tx, agg_def)
+
+    assert value == 2.0
+    assert contributing_ids == ["TX_BOUNDARY_IN", "TX_CURRENT"]
+    engine.close()
+
+
+def test_compute_aggregate_handles_sum_and_zero_denominator_ratio() -> None:
+    """Verify sum totals matching rows and ratio returns 0.0 when window total is zero."""
+    engine = AMLEngine(db_path=":memory:")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_SUM_1",
+                "customer_id": "CUST_SUM",
+                "timestamp": "2026-12-12T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "US",
+                "amount": 3000.0,
+            },
+            {
+                "tx_id": "TX_SUM_2",
+                "customer_id": "CUST_SUM",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "US",
+                "amount": 4500.0,
+            },
+        ]
+    )
+
+    sum_val, sum_ids = engine.compute_aggregate(
+        {"customer_id": "CUST_SUM", "timestamp": "2026-12-14T10:00:00+00:00"},
+        {"metric": "sum", "window_days": 5, "tx_type": "wire"},
+    )
+    ratio_val, ratio_ids = engine.compute_aggregate(
+        {"customer_id": "CUST_EMPTY", "timestamp": "2026-12-14T10:00:00+00:00"},
+        {"metric": "ratio", "window_days": 5, "tx_type": "wire"},
+    )
+
+    assert sum_val == 7500.0
+    assert sum_ids == ["TX_SUM_1", "TX_SUM_2"]
+    assert ratio_val == 0.0
+    assert ratio_ids == []
+    engine.close()

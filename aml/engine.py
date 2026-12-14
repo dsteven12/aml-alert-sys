@@ -3,7 +3,7 @@
 Provides AMLEngine with thread-safe SQLite access via RLock.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import threading
 from typing import Any
@@ -85,6 +85,60 @@ class AMLEngine:
                 "alerts_created": 0,
                 "cases_opened": 0,
             }
+
+    def compute_aggregate(self, tx: dict[str, Any], agg_def: dict[str, Any]) -> tuple[float, list[str]]:
+        """Compute one rolling-window aggregate metric and its contributing transaction IDs.
+
+        Queries [T - window_days, T] inclusive for the transaction customer using parameterized SQL filters.
+        """
+        with self.lock:
+            # 1. Compute inclusive UTC [T - window_days, T] bounds from the transaction timestamp.
+            end_dt = datetime.fromisoformat(tx["timestamp"])
+            start_dt = end_dt - timedelta(days=float(agg_def["window_days"]))
+            start_iso = start_dt.astimezone(timezone.utc).isoformat()
+            end_iso = end_dt.astimezone(timezone.utc).isoformat()
+
+            # 2. Build parameterized SQL filters so aggregate thresholds match rule definitions safely.
+            clauses = ["customer_id = ?", "timestamp >= ?", "timestamp <= ?"]
+            params: list[Any] = [tx["customer_id"], start_iso, end_iso]
+            for field in ("tx_type", "direction", "channel", "country"):
+                if agg_def.get(field) is not None:
+                    clauses.append(f"{field} = ?")
+                    params.append(agg_def[field])
+            if agg_def.get("min_amount") is not None:
+                clauses.append("amount >= ?")
+                params.append(float(agg_def["min_amount"]))
+            if agg_def.get("max_amount") is not None:
+                # Use strict < for max_amount so exact $10,000 CTR-reported deposits are excluded from structuring.
+                clauses.append("amount < ?")
+                params.append(float(agg_def["max_amount"]))
+
+            sql = (
+                "SELECT tx_id, amount FROM transactions "
+                f"WHERE {' AND '.join(clauses)} "
+                "ORDER BY timestamp ASC, tx_id ASC"
+            )
+            rows = self.conn.execute(sql, params).fetchall()
+            contributing_ids = [row["tx_id"] for row in rows]
+            matching_sum = float(sum(row["amount"] for row in rows))
+
+            # 3. Compute the requested metric with a zero-denominator guard for ratio aggregates.
+            metric = agg_def["metric"]
+            if metric == "count":
+                return float(len(rows)), contributing_ids
+            if metric == "sum":
+                return matching_sum, contributing_ids
+
+            total_row = self.conn.execute(
+                """SELECT COALESCE(SUM(amount), 0.0) AS total_amount
+                   FROM transactions
+                   WHERE customer_id = ? AND timestamp >= ? AND timestamp <= ?""",
+                (tx["customer_id"], start_iso, end_iso),
+            ).fetchone()
+            total_amount = float(total_row["total_amount"])
+            # Return 0.0 when total window volume is zero so ratio aggregates never raise ZeroDivisionError.
+            ratio_value = matching_sum / total_amount if total_amount > 0 else 0.0
+            return ratio_value, contributing_ids
 
     def close(self) -> None:
         """Close the underlying SQLite connection safely under the engine lock."""
