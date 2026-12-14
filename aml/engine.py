@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import threading
 from typing import Any
+import uuid
 
 from aml.db import (
     create_schema,
@@ -19,6 +20,8 @@ from aml.db import (
 )
 from aml.normalize import normalize_transaction
 from aml.ruleset import evaluate_rule, load_ruleset, normalize_value
+
+SEVERITY_RANK = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 
 
 def _utc_now_iso() -> str:
@@ -55,6 +58,7 @@ class AMLEngine:
             duplicates_skipped = 0
             quarantined = 0
             alerts_created = 0
+            cases_opened = 0
             now_iso = _utc_now_iso()
 
             # 1. Normalize each row and route invalid payloads to quarantine without stopping the batch.
@@ -69,9 +73,11 @@ class AMLEngine:
                 # 2. Insert valid normalized rows idempotently so batch replays do not duplicate transactions.
                 if insert_transaction(self.conn, normalized):
                     inserted += 1
-                    # 3. Evaluate enabled rules for newly inserted rows and persist audit-proof alerts.
+                    # 3. Evaluate enabled rules for newly inserted rows and route alerts into customer cases.
                     if self.ruleset is not None:
-                        alerts_created += self._evaluate_transaction(normalized, now_iso)
+                        created_count, opened_count = self._evaluate_transaction(normalized, now_iso)
+                        alerts_created += created_count
+                        cases_opened += opened_count
                 else:
                     duplicates_skipped += 1
 
@@ -83,7 +89,7 @@ class AMLEngine:
                 duplicates_skipped=duplicates_skipped,
                 quarantined=quarantined,
                 alerts_created=alerts_created,
-                cases_opened=0,
+                cases_opened=cases_opened,
                 created_at=now_iso,
             )
             self.conn.commit()
@@ -94,13 +100,13 @@ class AMLEngine:
                 "duplicates_skipped": duplicates_skipped,
                 "quarantined": quarantined,
                 "alerts_created": alerts_created,
-                "cases_opened": 0,
+                "cases_opened": cases_opened,
             }
 
-    def _evaluate_transaction(self, tx: dict[str, Any], now_iso: str) -> int:
+    def _evaluate_transaction(self, tx: dict[str, Any], now_iso: str) -> tuple[int, int]:
         """Compute rolling aggregates and evaluate every enabled rule for one inserted transaction.
 
-        Captures full condition results and contributing transaction IDs inside alerts.evidence_json.
+        Captures full condition results in alerts.evidence_json and routes each new alert to a customer case.
         """
         assert self.ruleset is not None and self.ruleset_hash is not None
         aggregates = self.ruleset.get("aggregates", {})
@@ -116,6 +122,7 @@ class AMLEngine:
         # 2. Evaluate every enabled rule without short-circuiting so evidence records full pass/fail proof.
         context = {**tx, **evaluated_metrics}
         created = 0
+        opened = 0
         for rule in self.ruleset.get("rules", []):
             # Skip disabled rules so analysts can toggle rules off in YAML without deleting them.
             if not rule.get("enabled", True):
@@ -124,7 +131,7 @@ class AMLEngine:
             if not fired:
                 continue
 
-            # 3. Build and store an idempotent, audit-proof alert record for the triggered rule.
+            # 3. Build and store an idempotent alert, then attach it to an active or new customer case.
             contributing_ids = self._collect_contributing_ids(rule, agg_contributing, tx["tx_id"])
             alert_record = self._build_alert_record(
                 rule=rule,
@@ -137,7 +144,49 @@ class AMLEngine:
             )
             if insert_alert(self.conn, alert_record):
                 created += 1
-        return created
+                case_id, is_new_case = self._route_alert_to_case(
+                    tx["customer_id"], rule["severity"], now_iso
+                )
+                self.conn.execute(
+                    "UPDATE alerts SET case_id = ? WHERE alert_id = ?",
+                    (case_id, alert_record["alert_id"]),
+                )
+                if is_new_case:
+                    opened += 1
+        return created, opened
+
+    def _route_alert_to_case(self, customer_id: str, severity: str, now_iso: str) -> tuple[str, bool]:
+        """Attach an alert to an active customer case or open a fresh case without reopening CLOSED ones.
+
+        Escalates the existing case severity when the new alert ranks higher in SEVERITY_RANK.
+        """
+        # Filter strictly to OPEN/IN_REVIEW so CLOSED cases are never automatically reopened by new alerts.
+        existing = self.conn.execute(
+            """SELECT case_id, severity FROM cases
+               WHERE customer_id = ? AND status IN ('OPEN', 'IN_REVIEW')
+               ORDER BY created_at DESC LIMIT 1""",
+            (customer_id,),
+        ).fetchone()
+        if existing is not None:
+            new_severity = (
+                severity
+                if SEVERITY_RANK[severity] > SEVERITY_RANK[existing["severity"]]
+                else existing["severity"]
+            )
+            self.conn.execute(
+                "UPDATE cases SET severity = ?, updated_at = ? WHERE case_id = ?",
+                (new_severity, now_iso, existing["case_id"]),
+            )
+            return existing["case_id"], False
+
+        case_id = f"CASE_{uuid.uuid4().hex[:10].upper()}"
+        self.conn.execute(
+            """INSERT INTO cases
+               (case_id, customer_id, status, severity, assignee, disposition, notes, created_at, updated_at)
+               VALUES (?, ?, 'OPEN', ?, NULL, NULL, NULL, ?, ?)""",
+            (case_id, customer_id, severity, now_iso, now_iso),
+        )
+        return case_id, True
 
     @staticmethod
     def _collect_contributing_ids(

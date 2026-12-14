@@ -471,3 +471,114 @@ def test_compute_aggregate_normalizes_mixed_case_filter_values() -> None:
     assert value == 1.0
     assert ids == ["TX_NORM_AGG"]
     engine.close()
+
+
+def test_engine_groups_multiple_alerts_for_same_customer_into_one_open_case_and_escalates_severity() -> None:
+    """Verify multiple alerts for one customer share one OPEN case and escalate severity."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    batch = [
+        {
+            "tx_id": "TX_G1",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-10T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 8500.0,
+        },
+        {
+            "tx_id": "TX_G2",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-12T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9100.0,
+        },
+        {
+            "tx_id": "TX_G3",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-13T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9400.0,
+        },
+        {
+            "tx_id": "TX_G4",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-14T10:00:00Z",
+            "tx_type": "wire",
+            "direction": "outbound",
+            "channel": "online",
+            "country": "IR",
+            "amount": 2500.0,
+        },
+    ]
+
+    summary = engine.ingest(batch)
+    cases = engine.conn.execute("SELECT * FROM cases WHERE customer_id = 'CUST_CASE_1'").fetchall()
+    alerts = engine.conn.execute("SELECT case_id FROM alerts WHERE customer_id = 'CUST_CASE_1'").fetchall()
+
+    assert summary["alerts_created"] == 2
+    assert summary["cases_opened"] == 1
+    assert len(cases) == 1
+    assert cases[0]["status"] == "OPEN"
+    assert cases[0]["severity"] == "CRITICAL"
+    assert all(row["case_id"] == cases[0]["case_id"] for row in alerts)
+    engine.close()
+
+
+def test_engine_never_reopens_closed_case_and_opens_new_case_instead() -> None:
+    """Verify new alerts for a customer with a CLOSED case open a fresh case."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    first_summary = engine.ingest(
+        [
+            {
+                "tx_id": "TX_CL1",
+                "customer_id": "CUST_CASE_2",
+                "timestamp": "2026-12-10T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "KP",
+                "amount": 2000.0,
+            }
+        ]
+    )
+    first_case = engine.conn.execute(
+        "SELECT case_id FROM cases WHERE customer_id = 'CUST_CASE_2'"
+    ).fetchone()
+    engine.conn.execute(
+        "UPDATE cases SET status = 'CLOSED', disposition = 'CLOSED_NO_ACTION' WHERE case_id = ?",
+        (first_case["case_id"],),
+    )
+    engine.conn.commit()
+
+    second_summary = engine.ingest(
+        [
+            {
+                "tx_id": "TX_CL2",
+                "customer_id": "CUST_CASE_2",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "SY",
+                "amount": 3000.0,
+            }
+        ]
+    )
+    cases = engine.conn.execute(
+        "SELECT case_id, status FROM cases WHERE customer_id = 'CUST_CASE_2' ORDER BY created_at ASC"
+    ).fetchall()
+
+    assert first_summary["cases_opened"] == 1
+    assert second_summary["cases_opened"] == 1
+    assert len(cases) == 2
+    assert cases[0]["status"] == "CLOSED"
+    assert cases[1]["status"] == "OPEN"
+    engine.close()
