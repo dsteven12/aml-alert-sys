@@ -471,7 +471,7 @@ def create_app(
 
     @app.post("/ingest/synthetic")
     def ingest_synthetic() -> dict[str, Any]:
-        batch = generate_dataset(total_rows=5000, seed=42)
+        batch = generate_dataset(total_rows=5000, seed=42, ruleset=engine.ruleset)
         summary = engine.ingest(batch)
         return {"ingest": summary, "overview": _compute_overview(engine)}
 
