@@ -215,12 +215,13 @@ def test_api_cases_filters_and_rules_yaml_audit(client) -> None:
 
 
 def test_demo_tour_includes_rule_builder_workflow_and_safety_guards(client) -> None:
-    """Verify Demo Tour covers step-by-step rule creation and background safety checks."""
+    """Verify Demo Tour pops up Create Rule with a literal RU/BY rule and safety checks."""
     test_client, _ = client
     html = test_client.get("/").text
 
-    assert "Adding a New Rule Step by Step" in html
-    assert "Background Safety Guardrails" in html
-    assert "btn-open-rule-builder" in html
+    assert "RU/BY Outbound Wire Watch" in html
+    assert '"RU"' in html and '"BY"' in html
+    assert "openRuleBuilder" in html
+    assert "confirm-modal-backdrop" in html
     assert "405" in html
     assert "evidence_json" in html

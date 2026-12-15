@@ -594,31 +594,43 @@
       },
       {
         view: "rules", target: "#rules-catalog-panel",
-        title: "3. Declarative Rules & Catalog",
-        solves: "What This Solves: Lets compliance teams inspect and toggle active rules without editing YAML syntax by hand.",
+        title: "3. Existing Rules Catalog",
+        solves: "What This Solves: Shows the two baseline rules (RULE_STRUCTURING_5D and RULE_HIGH_RISK_JURISDICTION for IR/KP/SY/MM). Next, we will customize HIGH_RISK_JURISDICTION with a new rule that is not in the system yet.",
         guarantee: "Technical Guarantee: PATCH /api/rules/{id}/toggle updates config/rules.yaml, reloads AMLEngine, and recalculates the SHA-256 ruleset_hash."
       },
       {
-        view: "rules", target: "#btn-open-rule-builder",
-        title: "4. Adding a New Rule Step by Step",
-        solves: "What This Solves: 1) Click + Create Rule and pick a typology to load defaults. 2) Choose each field to lock valid operators and typed dropdown or number inputs. 3) Confirm the hash update before saving.",
-        guarantee: "Technical Guarantee: GET /api/rules/schema drives syncFieldAndOp and renderValueControl so analysts cannot enter invalid field names, typos, or unsupported operators."
+        view: "rules", target: "#rule-modal-backdrop .modal",
+        title: "4. Create Rule (1/3): Pick Typology & Metadata",
+        solves: "What This Solves: Pops up Create Rule and selects High-Risk Jurisdiction to build 'RU/BY Outbound Wire Watch' (HIGH severity, ALL logic) — a new corridor rule covering Russia (RU) and Belarus (BY) outbound wires.",
+        guarantee: "Technical Guarantee: GET /api/rules/schema supplies v1 typology profiles so defaults load automatically without manual YAML editing.",
+        onEnter: async () => { await populateDemoRuleExample(false); }
       },
       {
-        view: "rules", target: "#rules-subtabs",
-        title: "5. Background Safety Guardrails",
-        solves: "What This Solves: Protects production monitoring when new rules are added. The YAML Audit View stays read-only, existing rules cannot be overwritten, and past alerts keep their exact audit proof.",
-        guarantee: "Technical Guarantee: POST /api/rules rejects bool numbers and empty lists (400), PUT returns 405 immutability, validate_ruleset checks all bounds, and historical alerts keep their original evidence_json snapshot."
+        view: "rules", target: "#rb-conditions",
+        title: "5. Create Rule (2/3): Typed Conditions",
+        solves: "What This Solves: Adds four literal conditions: tx_type == wire, direction == outbound, country in [\"RU\", \"BY\"], and amount >= 5000. Each field locks its valid operators and renders a dropdown, multi-select, or number box.",
+        guarantee: "Technical Guarantee: syncFieldAndOp and renderValueControl prevent field typos, invalid operators, and string-for-number mismatches.",
+        onEnter: async () => { await populateDemoRuleExample(true); }
+      },
+      {
+        view: "rules", target: "#confirm-modal-backdrop .modal",
+        title: "6. Create Rule (3/3): Confirm & Background Safety",
+        solves: "What This Solves: Opens the confirmation gate before writing config/rules.yaml. You can click Back to cancel, or Confirm & Save to activate the rule.",
+        guarantee: "Technical Guarantee: In the background, POST /api/rules rejects bool numbers or empty lists (400), updates the SHA-256 ruleset_hash, enforces PUT 405 immutability, and keeps historical alerts' original evidence_json.",
+        onEnter: async () => {
+          await populateDemoRuleExample(true);
+          document.getElementById("confirm-modal-backdrop").classList.remove("hidden");
+        }
       },
       {
         view: "pipeline", target: "#pipeline-stages",
-        title: "6. Four-Stage Decision Pipeline",
+        title: "7. Four-Stage Decision Pipeline",
         solves: "What This Solves: Explains how raw payments flow from UTC normalization through rolling windows into customer cases.",
         guarantee: "Technical Guarantee: Rolling SQL windows query [T - window_days, T] inclusive with parameterized bounds."
       },
       {
         view: "quarantine", target: "#quarantine-tbody",
-        title: "7. Quarantine & Replay Safety",
+        title: "8. Quarantine & Replay Safety",
         solves: "What This Solves: Isolates malformed rows with clear rejection reasons while keeping valid transactions moving.",
         guarantee: "Technical Guarantee: ON CONFLICT(tx_id) DO NOTHING and version-scoped alert IDs guarantee zero duplicates on replay."
       }
@@ -1044,10 +1056,49 @@
       document.querySelectorAll("[data-stage]").forEach(b => b.addEventListener("click", () => { state.pipelineStage = Number(b.dataset.stage); renderPipeline(); }));
     }
 
-    function renderTourStep() {
+    async function populateDemoRuleExample(withConditions) {
+      document.getElementById("confirm-modal-backdrop").classList.add("hidden");
+      await openRuleBuilder();
+      document.getElementById("rb-typology").value = "HIGH_RISK_JURISDICTION";
+      applyTypologyProfile();
+      document.getElementById("rb-name").value = "RU/BY Outbound Wire Watch";
+      document.getElementById("rb-severity").value = "HIGH";
+      document.getElementById("rb-logic").value = "ALL";
+      if (!withConditions) return;
+
+      const demoConds = [
+        { field: "tx_type", op: "==", value: "wire" },
+        { field: "direction", op: "==", value: "outbound" },
+        { field: "country", op: "in", value: ["RU", "BY"] },
+        { field: "amount", op: ">=", value: 5000 }
+      ];
+      const container = document.getElementById("rb-conditions");
+      container.innerHTML = "";
+      demoConds.forEach(c => {
+        addConditionRow();
+        const row = container.lastElementChild;
+        row.querySelector(".rb-field").value = c.field;
+        syncFieldAndOp(row);
+        row.querySelector(".rb-op").value = c.op;
+        renderValueControl(row, c.field, c.op);
+        const valEl = row.querySelector(".rb-val");
+        if (Array.isArray(c.value)) {
+          [...valEl.options].forEach(o => { o.selected = c.value.includes(o.value); });
+        } else {
+          valEl.value = String(c.value);
+        }
+      });
+    }
+
+    async function renderTourStep() {
       const step = TOUR_STEPS[state.tourIndex];
       document.querySelectorAll(".tour-highlight").forEach(el => el.classList.remove("tour-highlight"));
+      document.getElementById("confirm-modal-backdrop").classList.add("hidden");
+      document.getElementById("rule-modal-backdrop").classList.add("hidden");
       switchView(step.view);
+      if (step.onEnter) {
+        await step.onEnter();
+      }
       setTimeout(() => {
         const target = document.querySelector(step.target);
         if (target) target.classList.add("tour-highlight");
@@ -1164,6 +1215,8 @@
     document.getElementById("btn-demo-tour").addEventListener("click", () => { state.tourIndex = 0; renderTourStep(); });
     document.getElementById("btn-tour-close").addEventListener("click", () => {
       document.getElementById("tour-popover").classList.add("hidden");
+      document.getElementById("confirm-modal-backdrop").classList.add("hidden");
+      document.getElementById("rule-modal-backdrop").classList.add("hidden");
       document.querySelectorAll(".tour-highlight").forEach(el => el.classList.remove("tour-highlight"));
     });
     document.getElementById("btn-tour-prev").addEventListener("click", () => { state.tourIndex = Math.max(0, state.tourIndex - 1); renderTourStep(); });
