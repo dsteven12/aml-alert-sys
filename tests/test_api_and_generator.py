@@ -281,3 +281,65 @@ def test_api_delete_rule_removes_from_yaml_and_returns_404_when_missing(client) 
 
     html = test_client.get("/").text
     assert "delete-rule-modal-backdrop" in html
+
+
+def test_generate_dataset_dynamically_generates_matches_for_custom_enabled_rule() -> None:
+    """Verify generate_dataset synthesizes matching rows for enabled custom rules."""
+    custom_ruleset = {
+        "aggregates": {},
+        "rules": [
+            {
+                "id": "RULE_RU_BY_OUTBOUND_WIRE_WATCH",
+                "typology": "HIGH_RISK_JURISDICTION",
+                "severity": "HIGH",
+                "enabled": True,
+                "rule_version": 1,
+                "logic": "ALL",
+                "conditions": [
+                    {"field": "tx_type", "op": "==", "value": "wire"},
+                    {"field": "direction", "op": "==", "value": "outbound"},
+                    {"field": "country", "op": "in", "value": ["RU", "BY"]},
+                    {"field": "amount", "op": ">=", "value": 5000},
+                ],
+            }
+        ],
+    }
+
+    batch = generate_dataset(total_rows=5000, seed=42, ruleset=custom_ruleset)
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    engine.ruleset = custom_ruleset
+    engine.ruleset_hash = "custom_hash"
+    engine.ingest(batch)
+
+    alerts = engine.conn.execute(
+        "SELECT * FROM alerts WHERE rule_id = 'RULE_RU_BY_OUTBOUND_WIRE_WATCH'"
+    ).fetchall()
+    assert len(batch) == 5000
+    assert len(alerts) >= 2
+    engine.close()
+
+
+def test_api_ingest_synthetic_triggers_enabled_custom_rule(client) -> None:
+    """Verify POST /ingest/synthetic dynamically triggers a newly enabled custom rule."""
+    test_client, _ = client
+    created = test_client.post(
+        "/api/rules",
+        json={
+            "name": "RU/BY Outbound Wire Watch",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "HIGH",
+            "logic": "ALL",
+            "conditions": [
+                {"field": "tx_type", "op": "==", "value": "wire"},
+                {"field": "direction", "op": "==", "value": "outbound"},
+                {"field": "country", "op": "in", "value": ["RU", "BY"]},
+                {"field": "amount", "op": ">=", "value": 5000},
+            ],
+        },
+    )
+    rule_id = created.json()["rule"]["id"]
+    test_client.patch(f"/api/rules/{rule_id}/toggle")
+
+    ingest_res = test_client.post("/ingest/synthetic")
+    assert ingest_res.status_code == 200
+    assert ingest_res.json()["overview"]["alerts_generated"] > 39
