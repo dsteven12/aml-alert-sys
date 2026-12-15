@@ -1,7 +1,24 @@
 """Tests for the synthetic dataset generator and FastAPI Analyst Console."""
 
+from pathlib import Path
+import shutil
+
+from fastapi.testclient import TestClient
+import pytest
+
+import api
 from aml.dataset_generator import generate_dataset
 from aml.engine import AMLEngine
+
+
+@pytest.fixture()
+def client(tmp_path: Path):
+    """Provide an isolated FastAPI TestClient backed by temporary SQLite and rules.yaml files."""
+    rules_copy = tmp_path / "rules.yaml"
+    shutil.copyfile("config/rules.yaml", rules_copy)
+    app = api.create_app(db_path=tmp_path / "api.db", rules_path=rules_copy)
+    with TestClient(app) as test_client:
+        yield test_client, rules_copy
 
 
 def test_generate_dataset_is_deterministic_and_produces_expected_5000_row_scale() -> None:
@@ -31,3 +48,131 @@ def test_generate_dataset_triggers_planted_bad_actors_quarantines_and_skips_dupe
     assert replay_run["alerts_created"] == 0
     assert replay_run["cases_opened"] == 0
     engine.close()
+
+
+def test_api_overview_empty_state_then_synthetic_ingest_and_reset(client) -> None:
+    """Verify /overview starts unseeded, updates on /ingest/synthetic, and clears on /api/reset."""
+    test_client, _ = client
+
+    empty_overview = test_client.get("/overview")
+    assert empty_overview.status_code == 200
+    assert empty_overview.json()["has_run"] is False
+
+    ingest_res = test_client.post("/ingest/synthetic")
+    assert ingest_res.status_code == 200
+    overview = ingest_res.json()["overview"]
+    assert overview["has_run"] is True
+    assert overview["alerts_generated"] == 39
+    assert overview["active_cases"] == 14
+    assert overview["quarantined_count"] >= 25
+
+    quarantine_res = test_client.get("/quarantine")
+    assert quarantine_res.status_code == 200
+    assert len(quarantine_res.json()) >= 25
+
+    reset_res = test_client.post("/api/reset")
+    assert reset_res.status_code == 200
+    assert reset_res.json()["overview"]["has_run"] is False
+
+
+def test_api_rules_schema_create_toggle_and_immutability(client) -> None:
+    """Verify /api/rules/schema, POST /api/rules validation, toggle, and 405 immutability."""
+    test_client, _ = client
+
+    schema_res = test_client.get("/api/rules/schema")
+    assert schema_res.status_code == 200
+    schema = schema_res.json()
+    assert schema["typologies"] == ["STRUCTURING", "HIGH_RISK_JURISDICTION"]
+    assert "field_definitions" in schema
+
+    bad_bool = test_client.post(
+        "/api/rules",
+        json={
+            "name": "Bad Bool Rule",
+            "typology": "STRUCTURING",
+            "severity": "HIGH",
+            "logic": "ALL",
+            "conditions": [{"field": "amount", "op": ">=", "value": True}],
+        },
+    )
+    assert bad_bool.status_code == 400
+
+    bad_empty_in = test_client.post(
+        "/api/rules",
+        json={
+            "name": "Bad Empty List",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "HIGH",
+            "logic": "ALL",
+            "conditions": [{"field": "country", "op": "in", "value": []}],
+        },
+    )
+    assert bad_empty_in.status_code == 400
+
+    created = test_client.post(
+        "/api/rules",
+        json={
+            "name": "Large Wire Watch",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "MEDIUM",
+            "logic": "ALL",
+            "conditions": [{"field": "amount", "op": ">=", "value": 5000}],
+        },
+    )
+    assert created.status_code == 201
+    rule_id = created.json()["rule"]["id"]
+    assert rule_id == "RULE_LARGE_WIRE_WATCH"
+
+    toggled = test_client.patch(f"/api/rules/{rule_id}/toggle")
+    assert toggled.status_code == 200
+    assert toggled.json()["rule"]["enabled"] is False
+
+    put_res = test_client.put(f"/api/rules/{rule_id}", json={"severity": "LOW"})
+    assert put_res.status_code == 405
+
+
+def test_api_cases_queue_dossier_and_disposition_errors(client) -> None:
+    """Verify case ranking, 404 CaseNotFound, and 400 missing-disposition error handling."""
+    test_client, _ = client
+
+    ingest_res = test_client.post(
+        "/ingest",
+        json=[
+            {
+                "tx_id": "TX_API_1",
+                "customer_id": "CUST_API_1",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 2500.0,
+            }
+        ],
+    )
+    assert ingest_res.status_code == 200
+
+    queue_res = test_client.get("/cases")
+    assert queue_res.status_code == 200
+    cases = queue_res.json()
+    assert len(cases) == 1
+    case_id = cases[0]["case_id"]
+
+    dossier_res = test_client.get(f"/cases/{case_id}")
+    assert dossier_res.status_code == 200
+    assert len(dossier_res.json()["alerts"]) == 1
+
+    missing_res = test_client.get("/cases/CASE_MISSING")
+    assert missing_res.status_code == 404
+    assert "error" in missing_res.json()
+
+    bad_close = test_client.patch(f"/cases/{case_id}", json={"status": "CLOSED"})
+    assert bad_close.status_code == 400
+
+    good_close = test_client.patch(
+        f"/cases/{case_id}",
+        json={"status": "CLOSED", "disposition": "SAR_ESCALATED", "notes": "Escalated"},
+    )
+    assert good_close.status_code == 200
+    assert good_close.json()["status"] == "CLOSED"
+    assert good_close.json()["disposition"] == "SAR_ESCALATED"
