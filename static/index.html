@@ -541,6 +541,18 @@
     </div>
   </div>
 
+  <!-- Confirmation Modal for Rule Deletion -->
+  <div id="delete-rule-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Confirm Rule Deletion">
+    <div class="modal" style="max-width:460px;">
+      <h3 style="margin:0 0 8px;font-size:16px;">Delete Rule</h3>
+      <p id="delete-rule-msg" style="font-size:13px;color:var(--text-secondary);line-height:1.5;"></p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button class="btn" id="btn-delete-rule-cancel">Cancel</button>
+        <button class="btn btn-primary" id="btn-confirm-delete-rule" style="background:var(--red);border-color:var(--red);">Confirm &amp; Delete</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Guided Demo Tour Popover -->
   <div id="tour-popover" class="tour-popover hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -649,7 +661,8 @@
       txFilter: "ALL",
       pipelineStage: 0,
       tourIndex: 0,
-      pendingRulePayload: null
+      pendingRulePayload: null,
+      pendingDeleteRuleId: null
     };
 
     function esc(v) {
@@ -970,7 +983,12 @@
           <td>${esc(r.typology)}</td>
           <td><span class="sev-pill sev-${esc(r.severity)}">${esc(r.severity)}</span></td>
           <td class="mono" style="font-size:12px;"><div><strong>${esc(r.logic)}</strong></div>${(r.conditions || []).map(c => `${esc(c.field)} ${esc(OP_LABELS[c.op] || c.op)} ${esc(JSON.stringify(c.value))}`).join("<br/>")}</td>
-          <td><button class="btn btn-sm" data-toggle-rule="${esc(r.id)}">${r.enabled === false ? "Disabled" : "Enabled"}</button></td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm" data-toggle-rule="${esc(r.id)}">${r.enabled === false ? "Disabled" : "Enabled"}</button>
+              <button class="btn btn-sm" data-delete-rule="${esc(r.id)}" data-delete-name="${esc(r.name)}" style="color:var(--red);">Delete</button>
+            </div>
+          </td>
         </tr>
       `).join("");
       document.querySelectorAll("[data-toggle-rule]").forEach(btn => {
@@ -981,6 +999,14 @@
           } catch (err) {
             showBanner(err.message, true);
           }
+        });
+      });
+      document.querySelectorAll("[data-delete-rule]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.pendingDeleteRuleId = btn.dataset.deleteRule;
+          document.getElementById("delete-rule-msg").textContent =
+            `Remove "${btn.dataset.deleteName}" (${btn.dataset.deleteRule}) from config/rules.yaml? This updates the active SHA-256 ruleset_hash while historical alerts keep their original evidence_json snapshot.`;
+          document.getElementById("delete-rule-modal-backdrop").classList.remove("hidden");
         });
       });
     }
@@ -1270,11 +1296,30 @@
       }
     });
 
+    document.getElementById("btn-delete-rule-cancel").addEventListener("click", () => {
+      state.pendingDeleteRuleId = null;
+      document.getElementById("delete-rule-modal-backdrop").classList.add("hidden");
+    });
+    document.getElementById("btn-confirm-delete-rule").addEventListener("click", async () => {
+      if (!state.pendingDeleteRuleId) return;
+      try {
+        const res = await apiJson(`/api/rules/${encodeURIComponent(state.pendingDeleteRuleId)}`, { method: "DELETE" });
+        state.pendingDeleteRuleId = null;
+        document.getElementById("delete-rule-modal-backdrop").classList.add("hidden");
+        showBanner(`Deleted ${res.deleted} and updated ruleset_hash.`);
+        await Promise.all([loadRules(), loadOverview()]);
+      } catch (err) {
+        document.getElementById("delete-rule-modal-backdrop").classList.add("hidden");
+        showBanner(err.message, true);
+      }
+    });
+
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         document.getElementById("case-drawer-backdrop").classList.add("hidden");
         document.getElementById("rule-modal-backdrop").classList.add("hidden");
         document.getElementById("confirm-modal-backdrop").classList.add("hidden");
+        document.getElementById("delete-rule-modal-backdrop").classList.add("hidden");
       }
     });
 

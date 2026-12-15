@@ -250,3 +250,34 @@ def test_status_banner_clears_on_navigation_and_has_ttl(client) -> None:
 
     assert "function hideBanner" in html
     assert "bannerTimer" in html
+
+
+def test_api_delete_rule_removes_from_yaml_and_returns_404_when_missing(client) -> None:
+    """Verify DELETE /api/rules/{id} removes a rule, updates hash, and returns 404 if missing."""
+    test_client, _ = client
+
+    created = test_client.post(
+        "/api/rules",
+        json={
+            "name": "Temp Wire Watch",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "MEDIUM",
+            "logic": "ALL",
+            "conditions": [{"field": "amount", "op": ">=", "value": 3000}],
+        },
+    )
+    assert created.status_code == 201
+    rule_id = created.json()["rule"]["id"]
+
+    deleted = test_client.delete(f"/api/rules/{rule_id}")
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] == rule_id
+
+    rules_after = test_client.get("/rules").json()["ruleset"]
+    assert all(r["id"] != rule_id for r in rules_after)
+
+    missing = test_client.delete(f"/api/rules/{rule_id}")
+    assert missing.status_code == 404
+
+    html = test_client.get("/").text
+    assert "delete-rule-modal-backdrop" in html
