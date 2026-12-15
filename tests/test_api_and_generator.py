@@ -343,3 +343,40 @@ def test_api_ingest_synthetic_triggers_enabled_custom_rule(client) -> None:
     ingest_res = test_client.post("/ingest/synthetic")
     assert ingest_res.status_code == 200
     assert ingest_res.json()["overview"]["alerts_generated"] > 39
+
+
+def test_api_cases_rule_id_filter_and_ui_cascading_dropdown(client) -> None:
+    """Verify /cases filters by rule_id within a typology and UI has cascading rule filter."""
+    test_client, _ = client
+    created = test_client.post(
+        "/api/rules",
+        json={
+            "name": "RU/BY High-Value Wire Filter Test",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "HIGH",
+            "logic": "ALL",
+            "conditions": [
+                {"field": "tx_type", "op": "==", "value": "wire"},
+                {"field": "direction", "op": "==", "value": "outbound"},
+                {"field": "country", "op": "in", "value": ["RU", "BY"]},
+                {"field": "amount", "op": ">=", "value": 5000},
+            ],
+        },
+    )
+    rule_id = created.json()["rule"]["id"]
+    test_client.patch(f"/api/rules/{rule_id}/toggle")
+    test_client.post("/ingest/synthetic")
+
+    filtered = test_client.get(
+        "/cases",
+        params={"typology": "HIGH_RISK_JURISDICTION", "rule_id": rule_id},
+    )
+    assert filtered.status_code == 200
+    cases = filtered.json()
+    assert len(cases) == 1
+    assert rule_id in cases[0]["rule_ids"]
+    assert "RU/BY High-Value Wire Filter Test" in cases[0]["rule_names"]
+
+    html = test_client.get("/").text
+    assert "filter-rule" in html
+    assert "syncRuleFilterOptions" in html

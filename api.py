@@ -163,13 +163,12 @@ def _compute_overview(engine: AMLEngine) -> dict[str, Any]:
 
 
 def _enrich_cases(engine: AMLEngine, cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Attach flagged_volume, typologies, and last_alert_at summaries to queued case rows."""
+    """Attach flagged_volume, typologies, rule_ids, rule_names, and last_alert_at to queued cases."""
     if not cases:
         return []
-    typology_map = {
-        rule["id"]: rule.get("typology", rule["id"])
-        for rule in (engine.ruleset or {}).get("rules", [])
-    }
+    rules_list = (engine.ruleset or {}).get("rules", [])
+    typology_map = {rule["id"]: rule.get("typology", rule["id"]) for rule in rules_list}
+    rule_name_map = {rule["id"]: rule.get("name", rule["id"]) for rule in rules_list}
     case_ids = [c["case_id"] for c in cases]
     placeholders = ",".join("?" for _ in case_ids)
     by_case: dict[str, list[Any]] = {cid: [] for cid in case_ids}
@@ -191,12 +190,16 @@ def _enrich_cases(engine: AMLEngine, cases: list[dict[str, Any]]) -> list[dict[s
         typologies = list(
             dict.fromkeys(typology_map.get(r["rule_id"], r["rule_id"]) for r in rows)
         )
+        rule_ids = list(dict.fromkeys(r["rule_id"] for r in rows))
+        rule_names = [rule_name_map.get(rid, rid) for rid in rule_ids]
         flagged_volume = float(sum(r["amount"] or 0.0 for r in rows))
         last_alert_at = rows[0]["created_at"] if rows else case["created_at"]
         enriched.append(
             {
                 **case,
                 "typologies": typologies,
+                "rule_ids": rule_ids,
+                "rule_names": rule_names,
                 "flagged_volume": flagged_volume,
                 "last_alert_at": last_alert_at,
             }
@@ -420,12 +423,15 @@ def create_app(
         status: str | None = Query(default=None),
         search: str | None = Query(default=None),
         typology: str | None = Query(default=None),
+        rule_id: str | None = Query(default=None),
     ) -> list[dict[str, Any]]:
         raw_cases = engine.list_cases(status=status)
         enriched = _enrich_cases(engine, raw_cases)
         if typology:
             t_upper = typology.upper()
             enriched = [c for c in enriched if t_upper in c["typologies"]]
+        if rule_id:
+            enriched = [c for c in enriched if rule_id in c["rule_ids"]]
         if search:
             q = search.strip().lower()
             enriched = [
