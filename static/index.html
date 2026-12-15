@@ -830,6 +830,8 @@
     }
 
     function renderTriageTab(d, body) {
+      const isClosed = d.status === "CLOSED";
+      const dis = isClosed ? "disabled" : "";
       body.innerHTML = `
         <h4 style="margin:0 0 8px;">Why this case was opened</h4>
         ${d.alerts.map(a => `
@@ -842,11 +844,12 @@
           </div>
         `).join("")}
         <h4 style="margin:16px 0 8px;">Analyst disposition</h4>
+        ${isClosed ? `<div class="status-banner" style="margin-bottom:10px;">This case is closed and cannot be reopened. New alerts for this customer open a fresh case.</div>` : ""}
         <div class="card">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
             <div>
               <label style="font-size:12px;font-weight:600;">Case Status</label>
-              <select id="disp-status" class="select" style="width:100%;margin-top:4px;">
+              <select id="disp-status" class="select" style="width:100%;margin-top:4px;" ${dis}>
                 <option value="OPEN" ${d.status === "OPEN" ? "selected" : ""}>Open</option>
                 <option value="IN_REVIEW" ${d.status === "IN_REVIEW" ? "selected" : ""}>In Review</option>
                 <option value="CLOSED" ${d.status === "CLOSED" ? "selected" : ""}>Closed</option>
@@ -854,12 +857,12 @@
             </div>
             <div>
               <label style="font-size:12px;font-weight:600;">Assignee</label>
-              <input id="disp-assignee" class="input" style="width:100%;margin-top:4px;" value="${esc(d.assignee || "")}" />
+              <input id="disp-assignee" class="input" style="width:100%;margin-top:4px;" value="${esc(d.assignee || "")}" ${dis} />
             </div>
           </div>
           <div style="margin-bottom:10px;">
             <label style="font-size:12px;font-weight:600;">Closing Disposition</label>
-            <select id="disp-code" class="select" style="width:100%;margin-top:4px;">
+            <select id="disp-code" class="select" style="width:100%;margin-top:4px;" ${dis}>
               <option value="">Pending decision</option>
               <option value="CLOSED_NO_ACTION" ${d.disposition === "CLOSED_NO_ACTION" ? "selected" : ""}>Closed — No Action</option>
               <option value="SAR_ESCALATED" ${d.disposition === "SAR_ESCALATED" ? "selected" : ""}>Escalated — SAR Filing</option>
@@ -868,9 +871,9 @@
           </div>
           <div style="margin-bottom:10px;">
             <label style="font-size:12px;font-weight:600;">Investigation Notes</label>
-            <textarea id="disp-notes" class="textarea" rows="3" style="width:100%;margin-top:4px;">${esc(d.notes || "")}</textarea>
+            <textarea id="disp-notes" class="textarea" rows="3" style="width:100%;margin-top:4px;" ${dis}>${esc(d.notes || "")}</textarea>
           </div>
-          <button class="btn btn-primary" id="btn-save-disposition">Save Disposition</button>
+          <button class="btn btn-primary" id="btn-save-disposition" ${dis}>Save Disposition</button>
         </div>`;
       body.querySelectorAll("[data-jump-evidence]").forEach(b => b.addEventListener("click", () => { state.drawerTab = "evidence"; renderDrawerBody(); }));
       document.getElementById("btn-save-disposition").addEventListener("click", async () => {

@@ -682,3 +682,28 @@ def test_update_case_requires_valid_disposition_on_close_and_transitions_status(
     assert closed["disposition"] == "SAR_ESCALATED"
     assert closed["notes"] == "Confirmed high-risk wire"
     engine.close()
+
+
+def test_update_case_rejects_reopening_or_modifying_closed_case() -> None:
+    """Verify update_case raises ValueError when attempting to reopen a CLOSED case."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_NO_REOPEN",
+                "customer_id": "CUST_NO_REOPEN",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 2000.0,
+            }
+        ]
+    )
+    case_id = engine.list_cases()[0]["case_id"]
+    engine.update_case(case_id, status="CLOSED", disposition="CLOSED_NO_ACTION")
+
+    with pytest.raises(ValueError, match="Closed cases"):
+        engine.update_case(case_id, status="OPEN")
+    engine.close()

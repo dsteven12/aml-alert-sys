@@ -383,10 +383,13 @@ class AMLEngine:
         Requires a valid disposition when closing a case and raises CaseNotFound if case_id is missing.
         """
         with self.lock:
-            # 1. Verify the target case exists before validating workflow transitions.
+            # 1. Verify the target case exists and is not already CLOSED before validating transitions.
             existing = self.conn.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
             if existing is None:
                 raise CaseNotFound(f"Case not found: {case_id}")
+            # Enforce closed-case immutability so completed investigations cannot be reopened or altered.
+            if existing["status"] == "CLOSED":
+                raise ValueError("Closed cases cannot be reopened or modified")
 
             next_status = status.upper() if status is not None else existing["status"]
             if next_status not in VALID_CASE_STATUSES:
