@@ -659,11 +659,22 @@
     }
     function fmtMoney(n) { return "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function labelTerm(v) { return TERM_LABELS[v] || COUNTRY_NAMES[v] || String(v || "—"); }
+    let bannerTimer = null;
+    function hideBanner() {
+      if (bannerTimer) {
+        clearTimeout(bannerTimer);
+        bannerTimer = null;
+      }
+      const el = document.getElementById("status-banner");
+      el.classList.add("hidden");
+    }
     function showBanner(msg, isError = false) {
+      if (bannerTimer) clearTimeout(bannerTimer);
       const el = document.getElementById("status-banner");
       el.textContent = msg;
       el.className = "status-banner" + (isError ? " error" : "");
       el.classList.remove("hidden");
+      bannerTimer = setTimeout(hideBanner, isError ? 9000 : 6000);
     }
     function formatApiError(data, status) {
       if (!data || typeof data !== "object") return `Request failed (${status})`;
@@ -695,6 +706,7 @@
     }
 
     function switchView(view) {
+      if (view !== state.view) hideBanner();
       state.view = view;
       document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
       ["cases", "pipeline", "rules", "quarantine"].forEach(v => {
