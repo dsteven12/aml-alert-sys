@@ -401,6 +401,20 @@ def create_app(
             f"Rule {rule_id} is immutable in v1; create a new rule or toggle enabled.",
         )
 
+    @app.delete("/api/rules/{rule_id}")
+    def delete_rule(rule_id: str) -> JSONResponse:
+        with engine.lock:
+            raw = yaml.safe_load(resolved_rules.read_text(encoding="utf-8"))
+            rules = raw.get("rules", [])
+            remaining = [r for r in rules if r.get("id") != rule_id]
+            if len(remaining) == len(rules):
+                return _error(404, "Not Found", f"Rule not found: {rule_id}")
+            raw["rules"] = remaining
+            validate_ruleset(raw)
+            resolved_rules.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+            engine.reload_rules()
+            return JSONResponse({"deleted": rule_id, "ruleset_hash": engine.ruleset_hash})
+
     @app.get("/cases")
     def list_cases_route(
         status: str | None = Query(default=None),
