@@ -163,35 +163,66 @@ def _compute_overview(engine: AMLEngine) -> dict[str, Any]:
 
 def _enrich_cases(engine: AMLEngine, cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Attach flagged_volume, typologies, and last_alert_at summaries to queued case rows."""
+    if not cases:
+        return []
     typology_map = {
         rule["id"]: rule.get("typology", rule["id"])
         for rule in (engine.ruleset or {}).get("rules", [])
     }
-    enriched: list[dict[str, Any]] = []
+    case_ids = [c["case_id"] for c in cases]
+    placeholders = ",".join("?" for _ in case_ids)
+    by_case: dict[str, list[Any]] = {cid: [] for cid in case_ids}
     with engine.lock:
-        for case in cases:
-            alert_rows = engine.conn.execute(
-                """SELECT a.rule_id, a.created_at, t.amount
-                   FROM alerts a
-                   LEFT JOIN transactions t ON t.tx_id = a.tx_id
-                   WHERE a.case_id = ?
-                   ORDER BY a.created_at DESC""",
-                (case["case_id"],),
-            ).fetchall()
-            typologies = list(
-                dict.fromkeys(typology_map.get(r["rule_id"], r["rule_id"]) for r in alert_rows)
-            )
-            flagged_volume = float(sum(r["amount"] or 0.0 for r in alert_rows))
-            last_alert_at = alert_rows[0]["created_at"] if alert_rows else case["created_at"]
-            enriched.append(
-                {
-                    **case,
-                    "typologies": typologies,
-                    "flagged_volume": flagged_volume,
-                    "last_alert_at": last_alert_at,
-                }
-            )
+        alert_rows = engine.conn.execute(
+            f"""SELECT a.case_id, a.rule_id, a.created_at, t.amount
+                FROM alerts a
+                LEFT JOIN transactions t ON t.tx_id = a.tx_id
+                WHERE a.case_id IN ({placeholders})
+                ORDER BY a.created_at DESC""",
+            case_ids,
+        ).fetchall()
+    for row in alert_rows:
+        by_case[row["case_id"]].append(row)
+
+    enriched: list[dict[str, Any]] = []
+    for case in cases:
+        rows = by_case.get(case["case_id"], [])
+        typologies = list(
+            dict.fromkeys(typology_map.get(r["rule_id"], r["rule_id"]) for r in rows)
+        )
+        flagged_volume = float(sum(r["amount"] or 0.0 for r in rows))
+        last_alert_at = rows[0]["created_at"] if rows else case["created_at"]
+        enriched.append(
+            {
+                **case,
+                "typologies": typologies,
+                "flagged_volume": flagged_volume,
+                "last_alert_at": last_alert_at,
+            }
+        )
     return enriched
+
+
+def _validate_rule_condition(cond: Any) -> dict[str, Any]:
+    """Validate one rule condition against FIELD_DEFINITIONS and operator value types."""
+    if not isinstance(cond, dict):
+        raise ValueError("Each condition must be an object")
+    field = str(cond.get("field") or "").strip()
+    op = str(cond.get("op") or "").strip()
+    value = cond.get("value")
+    field_def = FIELD_DEFINITIONS.get(field)
+    if field_def is None:
+        raise ValueError(f"Unsupported rule field: {field!r}")
+    if op not in field_def["operators"]:
+        raise ValueError(f"Operator {op!r} is not allowed for field {field!r}")
+    if op in ("in", "not_in"):
+        if not isinstance(value, list) or not value:
+            raise ValueError(f"Operator {op!r} requires a non-empty list")
+    elif field_def["type"] == "number":
+        # Reject bool explicitly first because bool subclasses int in Python.
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"Numeric field {field!r} requires a number")
+    return {"field": field, "op": op, "value": value}
 
 
 def _validate_new_rule_payload(payload: dict[str, Any], existing_ids: set[str]) -> dict[str, Any]:
@@ -208,6 +239,8 @@ def _validate_new_rule_payload(payload: dict[str, Any], existing_ids: set[str]) 
         rule_id = raw_id.upper()
     else:
         slug = re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_")
+        if not slug:
+            raise ValueError("Rule 'name' must contain alphanumeric characters")
         rule_id = f"RULE_{slug}"
     if rule_id in existing_ids:
         raise ValueError(f"Rule ID already exists: {rule_id}")
@@ -227,26 +260,7 @@ def _validate_new_rule_payload(payload: dict[str, Any], existing_ids: set[str]) 
     conditions = payload.get("conditions")
     if not isinstance(conditions, list) or not conditions:
         raise ValueError("Rule requires at least one condition")
-    cleaned_conditions: list[dict[str, Any]] = []
-    for cond in conditions:
-        if not isinstance(cond, dict):
-            raise ValueError("Each condition must be an object")
-        field = str(cond.get("field") or "").strip()
-        op = str(cond.get("op") or "").strip()
-        value = cond.get("value")
-        field_def = FIELD_DEFINITIONS.get(field)
-        if field_def is None:
-            raise ValueError(f"Unsupported rule field: {field!r}")
-        if op not in field_def["operators"]:
-            raise ValueError(f"Operator {op!r} is not allowed for field {field!r}")
-        if op in ("in", "not_in"):
-            if not isinstance(value, list) or not value:
-                raise ValueError(f"Operator {op!r} requires a non-empty list")
-        elif field_def["type"] == "number":
-            # Reject bool explicitly first because bool subclasses int in Python.
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ValueError(f"Numeric field {field!r} requires a number")
-        cleaned_conditions.append({"field": field, "op": op, "value": value})
+    cleaned_conditions = [_validate_rule_condition(cond) for cond in conditions]
 
     # 4. Assemble the immutable v1 rule dictionary.
     return {

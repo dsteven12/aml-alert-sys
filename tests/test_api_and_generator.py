@@ -192,3 +192,23 @@ def test_root_serves_bsa_analyst_console_html(client) -> None:
     assert "renderValueControl" in html
     assert "Rule Evidence" in html
     assert "TOUR_STEPS" in html
+
+
+def test_api_cases_filters_and_rules_yaml_audit(client) -> None:
+    """Verify /cases status, typology, search filters and /rules YAML audit payload."""
+    test_client, _ = client
+    test_client.post("/ingest/synthetic")
+
+    crit_cases = test_client.get("/cases", params={"typology": "HIGH_RISK_JURISDICTION"}).json()
+    assert len(crit_cases) >= 6
+    target_cust = crit_cases[0]["customer_id"]
+
+    search_cases = test_client.get("/cases", params={"search": target_cust}).json()
+    assert len(search_cases) == 1
+    assert search_cases[0]["customer_id"] == target_cust
+
+    rules_res = test_client.get("/rules")
+    assert rules_res.status_code == 200
+    body = rules_res.json()
+    assert "RULE_STRUCTURING_5D" in body["rules_yaml"]
+    assert len(body["ruleset_hash"]) == 64

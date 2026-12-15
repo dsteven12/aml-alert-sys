@@ -49,8 +49,10 @@ def main() -> int:
     if args.serve:
         if args.seed:
             engine = AMLEngine(db_path="aml.db", rules_path="config/rules.yaml")
-            engine.ingest(generate_dataset(total_rows=5000, seed=42))
-            engine.close()
+            try:
+                engine.ingest(generate_dataset(total_rows=5000, seed=42))
+            finally:
+                engine.close()
         uvicorn.run("api:create_app", factory=True, host=args.host, port=args.port, reload=False)
         return 0
 

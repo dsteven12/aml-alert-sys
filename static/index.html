@@ -719,16 +719,173 @@
     }
 
     async function openDossier(caseId) {
-      const d = await apiJson(`/cases/${encodeURIComponent(caseId)}`);
-      state.activeCase = d;
-      state.drawerTab = "triage";
-      state.txFilter = "ALL";
-      document.getElementById("drawer-title").textContent = `${d.case_id} · ${d.severity}`;
-      document.getElementById("drawer-sub").textContent = `Customer ${d.customer_id} · ${d.alerts.length} alert(s)`;
-      document.getElementById("tab-btn-evidence").textContent = `Rule Evidence (${d.alerts.length})`;
-      document.getElementById("tab-btn-txs").textContent = `Transactions (${d.transactions.length})`;
-      renderDrawerBody();
-      document.getElementById("case-drawer-backdrop").classList.remove("hidden");
+      try {
+        const d = await apiJson(`/cases/${encodeURIComponent(caseId)}`);
+        state.activeCase = d;
+        state.drawerTab = "triage";
+        state.txFilter = "ALL";
+        document.getElementById("drawer-title").textContent = `${d.case_id} · ${d.severity}`;
+        document.getElementById("drawer-sub").textContent = `Customer ${d.customer_id} · ${d.alerts.length} alert(s)`;
+        document.getElementById("tab-btn-evidence").textContent = `Rule Evidence (${d.alerts.length})`;
+        document.getElementById("tab-btn-txs").textContent = `Transactions (${d.transactions.length})`;
+        renderDrawerBody();
+        document.getElementById("case-drawer-backdrop").classList.remove("hidden");
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    }
+
+    function renderTriageTab(d, body) {
+      body.innerHTML = `
+        <h4 style="margin:0 0 8px;">Why this case was opened</h4>
+        ${d.alerts.map(a => `
+          <div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <strong>${esc(a.rule_id)}</strong>
+              <div class="mono" style="font-size:12px;color:var(--text-muted);">Trigger tx: ${esc(a.tx_id)} · Contributing: ${(a.evidence.contributing_tx_ids || []).length}</div>
+            </div>
+            <button class="btn btn-sm" data-jump-evidence="1">Inspect breach &nearr;</button>
+          </div>
+        `).join("")}
+        <h4 style="margin:16px 0 8px;">Analyst disposition</h4>
+        <div class="card">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+            <div>
+              <label style="font-size:12px;font-weight:600;">Case Status</label>
+              <select id="disp-status" class="select" style="width:100%;margin-top:4px;">
+                <option value="OPEN" ${d.status === "OPEN" ? "selected" : ""}>Open</option>
+                <option value="IN_REVIEW" ${d.status === "IN_REVIEW" ? "selected" : ""}>In Review</option>
+                <option value="CLOSED" ${d.status === "CLOSED" ? "selected" : ""}>Closed</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:12px;font-weight:600;">Assignee</label>
+              <input id="disp-assignee" class="input" style="width:100%;margin-top:4px;" value="${esc(d.assignee || "")}" />
+            </div>
+          </div>
+          <div style="margin-bottom:10px;">
+            <label style="font-size:12px;font-weight:600;">Closing Disposition</label>
+            <select id="disp-code" class="select" style="width:100%;margin-top:4px;">
+              <option value="">Pending decision</option>
+              <option value="CLOSED_NO_ACTION" ${d.disposition === "CLOSED_NO_ACTION" ? "selected" : ""}>Closed — No Action</option>
+              <option value="SAR_ESCALATED" ${d.disposition === "SAR_ESCALATED" ? "selected" : ""}>Escalated — SAR Filing</option>
+              <option value="FALSE_POSITIVE" ${d.disposition === "FALSE_POSITIVE" ? "selected" : ""}>False Positive</option>
+            </select>
+          </div>
+          <div style="margin-bottom:10px;">
+            <label style="font-size:12px;font-weight:600;">Investigation Notes</label>
+            <textarea id="disp-notes" class="textarea" rows="3" style="width:100%;margin-top:4px;">${esc(d.notes || "")}</textarea>
+          </div>
+          <button class="btn btn-primary" id="btn-save-disposition">Save Disposition</button>
+        </div>`;
+      body.querySelectorAll("[data-jump-evidence]").forEach(b => b.addEventListener("click", () => { state.drawerTab = "evidence"; renderDrawerBody(); }));
+      document.getElementById("btn-save-disposition").addEventListener("click", async () => {
+        try {
+          const payload = {
+            status: document.getElementById("disp-status").value,
+            assignee: document.getElementById("disp-assignee").value.trim() || null,
+            disposition: document.getElementById("disp-code").value || null,
+            notes: document.getElementById("disp-notes").value
+          };
+          state.activeCase = await apiJson(`/cases/${encodeURIComponent(d.case_id)}`, { method: "PATCH", body: JSON.stringify(payload) });
+          showBanner(`Updated ${d.case_id} (${labelTerm(state.activeCase.status)}).`);
+          await Promise.all([loadOverview(), loadCases()]);
+          renderDrawerBody();
+        } catch (err) {
+          showBanner(err.message, true);
+        }
+      });
+    }
+
+    function renderEvidenceTab(d, body) {
+      body.innerHTML = d.alerts.map(a => `
+        <div class="card" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong class="mono">${esc(a.alert_id)}</strong>
+            <span class="sev-pill sev-${esc(a.severity)}">${esc(a.rule_id)}</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Triggering Transaction: <span class="mono">${esc(a.tx_id)}</span> · Snapshot Hash: <span class="mono">${esc(a.ruleset_hash.slice(0, 12))}</span></div>
+          <h5 style="margin:8px 0 4px;">Breached Thresholds</h5>
+          <div class="table-wrap" style="margin-bottom:10px;">
+            <table>
+              <thead><tr><th>Signal / Field</th><th>Rule Threshold</th><th>Observed Value</th></tr></thead>
+              <tbody>
+                ${(a.evidence.condition_results || []).map(cr => `
+                  <tr>
+                    <td class="mono">${esc(cr.field)}</td>
+                    <td>${esc(OP_LABELS[cr.op] || cr.op)} <span class="mono">${esc(Array.isArray(cr.value) ? cr.value.map(labelTerm).join(", ") : cr.value)}</span></td>
+                    <td class="mono"><span class="sev-pill ${cr.passed ? "sev-PASS" : "sev-CRITICAL"}">${esc(cr.actual)}</span></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+          <h5 style="margin:8px 0 4px;">Contributing Transactions</h5>
+          <div class="table-wrap" style="margin-bottom:8px;">
+            <table>
+              <thead><tr><th>Tx ID / Role</th><th>Timestamp</th><th>Type &amp; Direction</th><th>Country</th><th>Amount</th></tr></thead>
+              <tbody>
+                ${(a.contributing_transactions || []).map(tx => `
+                  <tr>
+                    <td class="mono">${esc(tx.tx_id)} <span class="sev-pill sev-LOW">${tx.tx_id === a.tx_id ? "Trigger" : "Window"}</span></td>
+                    <td class="mono" style="font-size:12px;">${esc(tx.timestamp)}</td>
+                    <td>${esc(labelTerm(tx.tx_type))} · ${esc(labelTerm(tx.direction))}</td>
+                    <td>${esc(labelTerm(tx.country))}</td>
+                    <td class="mono">${fmtMoney(tx.amount)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <button class="btn btn-sm" data-isolate-rule="${esc(a.rule_id)}">Isolate in customer ledger &nearr;</button>
+            <details><summary style="cursor:pointer;font-size:12px;color:var(--text-muted);">Raw evidence_json</summary><pre class="mono" style="font-size:11px;white-space:pre-wrap;">${esc(JSON.stringify(a.evidence, null, 2))}</pre></details>
+          </div>
+        </div>
+      `).join("");
+      body.querySelectorAll("[data-isolate-rule]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.txFilter = btn.dataset.isolateRule;
+          state.drawerTab = "txs";
+          renderDrawerBody();
+        });
+      });
+    }
+
+    function renderTransactionsTab(d, body) {
+      const flaggedMap = {};
+      d.alerts.forEach(a => {
+        (a.evidence.contributing_tx_ids || []).forEach(id => { flaggedMap[id] = a.rule_id; });
+      });
+      const txs = d.transactions.filter(tx => {
+        if (state.txFilter === "ALL") return true;
+        if (state.txFilter === "FLAGGED") return Boolean(flaggedMap[tx.tx_id]);
+        return flaggedMap[tx.tx_id] === state.txFilter;
+      });
+      body.innerHTML = `
+        <div class="pill-group" style="margin-bottom:10px;">
+          <button class="pill ${state.txFilter === "ALL" ? "active" : ""}" data-txf="ALL">All</button>
+          <button class="pill ${state.txFilter === "FLAGGED" ? "active" : ""}" data-txf="FLAGGED">Flagged</button>
+          ${[...new Set(d.alerts.map(a => a.rule_id))].map(r => `<button class="pill ${state.txFilter === r ? "active" : ""}" data-txf="${esc(r)}">${esc(r)}</button>`).join("")}
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tx ID</th><th>Timestamp</th><th>Type &amp; Direction</th><th>Country</th><th>Amount</th><th>Connected Rule</th></tr></thead>
+            <tbody>
+              ${txs.map(tx => `
+                <tr>
+                  <td class="mono">${esc(tx.tx_id)}</td>
+                  <td class="mono" style="font-size:12px;">${esc(tx.timestamp)}</td>
+                  <td>${esc(labelTerm(tx.tx_type))} · ${esc(labelTerm(tx.direction))}</td>
+                  <td>${esc(labelTerm(tx.country))}</td>
+                  <td class="mono">${fmtMoney(tx.amount)}</td>
+                  <td class="mono">${esc(flaggedMap[tx.tx_id] || "—")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>`;
+      body.querySelectorAll("[data-txf]").forEach(p => p.addEventListener("click", () => { state.txFilter = p.dataset.txf; renderDrawerBody(); }));
     }
 
     function renderDrawerBody() {
@@ -736,155 +893,9 @@
       if (!d) return;
       document.querySelectorAll("#drawer-tabs .pill").forEach(p => p.classList.toggle("active", p.dataset.tab === state.drawerTab));
       const body = document.getElementById("drawer-body");
-
-      if (state.drawerTab === "triage") {
-        body.innerHTML = `
-          <h4 style="margin:0 0 8px;">Why this case was opened</h4>
-          ${d.alerts.map(a => `
-            <div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <strong>${esc(a.rule_id)}</strong>
-                <div class="mono" style="font-size:12px;color:var(--text-muted);">Trigger tx: ${esc(a.tx_id)} · Contributing: ${(a.evidence.contributing_tx_ids || []).length}</div>
-              </div>
-              <button class="btn btn-sm" data-jump-evidence="1">Inspect breach &nearr;</button>
-            </div>
-          `).join("")}
-          <h4 style="margin:16px 0 8px;">Analyst disposition</h4>
-          <div class="card">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-              <div>
-                <label style="font-size:12px;font-weight:600;">Case Status</label>
-                <select id="disp-status" class="select" style="width:100%;margin-top:4px;">
-                  <option value="OPEN" ${d.status === "OPEN" ? "selected" : ""}>Open</option>
-                  <option value="IN_REVIEW" ${d.status === "IN_REVIEW" ? "selected" : ""}>In Review</option>
-                  <option value="CLOSED" ${d.status === "CLOSED" ? "selected" : ""}>Closed</option>
-                </select>
-              </div>
-              <div>
-                <label style="font-size:12px;font-weight:600;">Assignee</label>
-                <input id="disp-assignee" class="input" style="width:100%;margin-top:4px;" value="${esc(d.assignee || "")}" />
-              </div>
-            </div>
-            <div style="margin-bottom:10px;">
-              <label style="font-size:12px;font-weight:600;">Closing Disposition</label>
-              <select id="disp-code" class="select" style="width:100%;margin-top:4px;">
-                <option value="">Pending decision</option>
-                <option value="CLOSED_NO_ACTION" ${d.disposition === "CLOSED_NO_ACTION" ? "selected" : ""}>Closed — No Action</option>
-                <option value="SAR_ESCALATED" ${d.disposition === "SAR_ESCALATED" ? "selected" : ""}>Escalated — SAR Filing</option>
-                <option value="FALSE_POSITIVE" ${d.disposition === "FALSE_POSITIVE" ? "selected" : ""}>False Positive</option>
-              </select>
-            </div>
-            <div style="margin-bottom:10px;">
-              <label style="font-size:12px;font-weight:600;">Investigation Notes</label>
-              <textarea id="disp-notes" class="textarea" rows="3" style="width:100%;margin-top:4px;">${esc(d.notes || "")}</textarea>
-            </div>
-            <button class="btn btn-primary" id="btn-save-disposition">Save Disposition</button>
-          </div>`;
-        body.querySelectorAll("[data-jump-evidence]").forEach(b => b.addEventListener("click", () => { state.drawerTab = "evidence"; renderDrawerBody(); }));
-        document.getElementById("btn-save-disposition").addEventListener("click", async () => {
-          try {
-            const payload = {
-              status: document.getElementById("disp-status").value,
-              assignee: document.getElementById("disp-assignee").value.trim() || null,
-              disposition: document.getElementById("disp-code").value || null,
-              notes: document.getElementById("disp-notes").value
-            };
-            state.activeCase = await apiJson(`/cases/${encodeURIComponent(d.case_id)}`, { method: "PATCH", body: JSON.stringify(payload) });
-            showBanner(`Updated ${d.case_id} (${labelTerm(state.activeCase.status)}).`);
-            await Promise.all([loadOverview(), loadCases()]);
-            renderDrawerBody();
-          } catch (err) {
-            showBanner(err.message, true);
-          }
-        });
-      } else if (state.drawerTab === "evidence") {
-        body.innerHTML = d.alerts.map(a => `
-          <div class="card" style="margin-bottom:14px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <strong class="mono">${esc(a.alert_id)}</strong>
-              <span class="sev-pill sev-${esc(a.severity)}">${esc(a.rule_id)}</span>
-            </div>
-            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Triggering Transaction: <span class="mono">${esc(a.tx_id)}</span> · Snapshot Hash: <span class="mono">${esc(a.ruleset_hash.slice(0, 12))}</span></div>
-            <h5 style="margin:8px 0 4px;">Breached Thresholds</h5>
-            <div class="table-wrap" style="margin-bottom:10px;">
-              <table>
-                <thead><tr><th>Signal / Field</th><th>Rule Threshold</th><th>Observed Value</th></tr></thead>
-                <tbody>
-                  ${(a.evidence.condition_results || []).map(cr => `
-                    <tr>
-                      <td class="mono">${esc(cr.field)}</td>
-                      <td>${esc(OP_LABELS[cr.op] || cr.op)} <span class="mono">${esc(Array.isArray(cr.value) ? cr.value.map(labelTerm).join(", ") : cr.value)}</span></td>
-                      <td class="mono"><span class="sev-pill ${cr.passed ? "sev-PASS" : "sev-CRITICAL"}">${esc(cr.actual)}</span></td>
-                    </tr>
-                  `).join("")}
-                </tbody>
-              </table>
-            </div>
-            <h5 style="margin:8px 0 4px;">Contributing Transactions</h5>
-            <div class="table-wrap" style="margin-bottom:8px;">
-              <table>
-                <thead><tr><th>Tx ID / Role</th><th>Timestamp</th><th>Type &amp; Direction</th><th>Country</th><th>Amount</th></tr></thead>
-                <tbody>
-                  ${(a.contributing_transactions || []).map(tx => `
-                    <tr>
-                      <td class="mono">${esc(tx.tx_id)} <span class="sev-pill sev-LOW">${tx.tx_id === a.tx_id ? "Trigger" : "Window"}</span></td>
-                      <td class="mono" style="font-size:12px;">${esc(tx.timestamp)}</td>
-                      <td>${esc(labelTerm(tx.tx_type))} · ${esc(labelTerm(tx.direction))}</td>
-                      <td>${esc(labelTerm(tx.country))}</td>
-                      <td class="mono">${fmtMoney(tx.amount)}</td>
-                    </tr>
-                  `).join("")}
-                </tbody>
-              </table>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <button class="btn btn-sm" data-isolate-rule="${esc(a.rule_id)}">Isolate in customer ledger &nearr;</button>
-              <details><summary style="cursor:pointer;font-size:12px;color:var(--text-muted);">Raw evidence_json</summary><pre class="mono" style="font-size:11px;white-space:pre-wrap;">${esc(JSON.stringify(a.evidence, null, 2))}</pre></details>
-            </div>
-          </div>
-        `).join("");
-        body.querySelectorAll("[data-isolate-rule]").forEach(btn => {
-          btn.addEventListener("click", () => {
-            state.txFilter = btn.dataset.isolateRule;
-            state.drawerTab = "txs";
-            renderDrawerBody();
-          });
-        });
-      } else {
-        const flaggedMap = {};
-        d.alerts.forEach(a => {
-          (a.evidence.contributing_tx_ids || []).forEach(id => { flaggedMap[id] = a.rule_id; });
-        });
-        const txs = d.transactions.filter(tx => {
-          if (state.txFilter === "ALL") return true;
-          if (state.txFilter === "FLAGGED") return Boolean(flaggedMap[tx.tx_id]);
-          return flaggedMap[tx.tx_id] === state.txFilter;
-        });
-        body.innerHTML = `
-          <div class="pill-group" style="margin-bottom:10px;">
-            <button class="pill ${state.txFilter === "ALL" ? "active" : ""}" data-txf="ALL">All</button>
-            <button class="pill ${state.txFilter === "FLAGGED" ? "active" : ""}" data-txf="FLAGGED">Flagged</button>
-            ${[...new Set(d.alerts.map(a => a.rule_id))].map(r => `<button class="pill ${state.txFilter === r ? "active" : ""}" data-txf="${esc(r)}">${esc(r)}</button>`).join("")}
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Tx ID</th><th>Timestamp</th><th>Type &amp; Direction</th><th>Country</th><th>Amount</th><th>Connected Rule</th></tr></thead>
-              <tbody>
-                ${txs.map(tx => `
-                  <tr>
-                    <td class="mono">${esc(tx.tx_id)}</td>
-                    <td class="mono" style="font-size:12px;">${esc(tx.timestamp)}</td>
-                    <td>${esc(labelTerm(tx.tx_type))} · ${esc(labelTerm(tx.direction))}</td>
-                    <td>${esc(labelTerm(tx.country))}</td>
-                    <td class="mono">${fmtMoney(tx.amount)}</td>
-                    <td class="mono">${esc(flaggedMap[tx.tx_id] || "—")}</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>`;
-        body.querySelectorAll("[data-txf]").forEach(p => p.addEventListener("click", () => { state.txFilter = p.dataset.txf; renderDrawerBody(); }));
-      }
+      if (state.drawerTab === "triage") return renderTriageTab(d, body);
+      if (state.drawerTab === "evidence") return renderEvidenceTab(d, body);
+      return renderTransactionsTab(d, body);
     }
 
     async function loadRules() {
@@ -905,8 +916,12 @@
       `).join("");
       document.querySelectorAll("[data-toggle-rule]").forEach(btn => {
         btn.addEventListener("click", async () => {
-          await apiJson(`/api/rules/${encodeURIComponent(btn.dataset.toggleRule)}/toggle`, { method: "PATCH" });
-          await Promise.all([loadRules(), loadOverview()]);
+          try {
+            await apiJson(`/api/rules/${encodeURIComponent(btn.dataset.toggleRule)}/toggle`, { method: "PATCH" });
+            await Promise.all([loadRules(), loadOverview()]);
+          } catch (err) {
+            showBanner(err.message, true);
+          }
         });
       });
     }
@@ -1043,14 +1058,22 @@
     document.getElementById("filter-search").addEventListener("input", loadCases);
 
     document.getElementById("btn-run-pipeline").addEventListener("click", async () => {
-      const res = await apiJson("/ingest/synthetic", { method: "POST" });
-      showBanner(`Evaluated ${res.ingest.total_rows} rows: ${res.ingest.alerts_created} alerts across ${res.ingest.cases_opened} cases.`);
-      await Promise.all([loadOverview(), loadCases()]);
+      try {
+        const res = await apiJson("/ingest/synthetic", { method: "POST" });
+        showBanner(`Evaluated ${res.ingest.total_rows} rows: ${res.ingest.alerts_created} alerts across ${res.ingest.cases_opened} cases.`);
+        await Promise.all([loadOverview(), loadCases()]);
+      } catch (err) {
+        showBanner(err.message, true);
+      }
     });
     document.getElementById("btn-reset-db").addEventListener("click", async () => {
-      await apiJson("/api/reset", { method: "POST" });
-      showBanner("Runtime database cleared. Click Run Pipeline to re-evaluate.");
-      await Promise.all([loadOverview(), loadCases()]);
+      try {
+        await apiJson("/api/reset", { method: "POST" });
+        showBanner("Runtime database cleared. Click Run Pipeline to re-evaluate.");
+        await Promise.all([loadOverview(), loadCases()]);
+      } catch (err) {
+        showBanner(err.message, true);
+      }
     });
 
     document.getElementById("btn-close-drawer").addEventListener("click", () => document.getElementById("case-drawer-backdrop").classList.add("hidden"));
@@ -1150,7 +1173,11 @@
     });
 
     (async () => {
-      await Promise.all([loadOverview(), loadCases()]);
+      try {
+        await Promise.all([loadOverview(), loadCases()]);
+      } catch (err) {
+        showBanner(err.message, true);
+      }
     })();
   </script>
 </body>

@@ -22,10 +22,11 @@ Do NOT load: other folders in `builds/`, `_archive/`, or `external/`.
 | :--- | :--- | :--- |
 | `aml/db.py` | 5-table SQLite schema, idempotent insert, quarantine | Rule evaluation and HTTP routes |
 | `aml/normalize.py` | UTC `+00:00` timestamps, field normalizers, row checks | SQLite connections and case routing |
-| `aml/ruleset.py` | Symbol `OPS`, `parse_and_validate`, SHA-256 hash, rule evaluation | SQLite queries and FastAPI |
-| `aml/engine.py` | Rolling SQL windows, `evidence_json`, customer case lifecycle | HTTP parsing and static UI |
-| `api.py` | `create_app(db_path, rules_path)`, `_error` responses, `static/index.html` | Direct SQLite queries |
+| `aml/ruleset.py` | Symbol `OPS`, `validate_ruleset`, SHA-256 hash, `evaluate_rule` | SQLite queries and FastAPI |
+| `aml/engine.py` | `CaseNotFound`, rolling SQL windows, `evidence_json`, case lifecycle | HTTP parsing and static UI |
+| `aml/dataset_generator.py` | Deterministic 5,000-row synthetic batch generator | SQLite connections and HTTP routes |
+| `api.py` | `create_app(db_path, rules_path)`, `_error` responses, `static/index.html` | Direct SQLite window math |
 
 ## Check
 
-Run `pytest -v` and `python run_all.py` (once implemented) with 100% passing assertions.
+Run `pytest -v` and `python run_all.py` with 100% passing assertions.
