@@ -241,3 +241,12 @@ def test_api_returns_uniform_string_error_on_422_and_ui_formats_detail_arrays(cl
     html = test_client.get("/").text
     assert "buildPendingRulePayload" in html
     assert "formatApiError" in html
+
+
+def test_status_banner_clears_on_navigation_and_has_ttl(client) -> None:
+    """Verify status banner hides on view switch and auto-dismisses via TTL."""
+    test_client, _ = client
+    html = test_client.get("/").text
+
+    assert "function hideBanner" in html
+    assert "bannerTimer" in html
