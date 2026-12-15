@@ -619,6 +619,7 @@
         guarantee: "Technical Guarantee: In the background, POST /api/rules rejects bool numbers or empty lists (400), updates the SHA-256 ruleset_hash, enforces PUT 405 immutability, and keeps historical alerts' original evidence_json.",
         onEnter: async () => {
           await populateDemoRuleExample(true);
+          state.pendingRulePayload = buildPendingRulePayload();
           document.getElementById("confirm-modal-backdrop").classList.remove("hidden");
         }
       },
@@ -664,10 +665,32 @@
       el.className = "status-banner" + (isError ? " error" : "");
       el.classList.remove("hidden");
     }
+    function formatApiError(data, status) {
+      if (!data || typeof data !== "object") return `Request failed (${status})`;
+      const detail = data.detail;
+      if (typeof detail === "string" && detail.trim()) return detail;
+      if (Array.isArray(detail) && detail.length) {
+        return detail
+          .map(item => {
+            if (typeof item === "string") return item;
+            const loc = Array.isArray(item.loc) ? item.loc.join(".") + ": " : "";
+            return loc + (item.msg || JSON.stringify(item));
+          })
+          .join("; ");
+      }
+      if (detail && typeof detail === "object") return detail.message || JSON.stringify(detail);
+      if (typeof data.error === "string" && data.error.trim()) return data.error;
+      return `Request failed (${status})`;
+    }
     async function apiJson(url, opts = {}) {
       const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opts });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || data.error || "Request failed");
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = null;
+      }
+      if (!res.ok) throw new Error(formatApiError(data, res.status));
       return data;
     }
 
@@ -1154,7 +1177,7 @@
     document.getElementById("btn-add-cond").addEventListener("click", addConditionRow);
     document.getElementById("btn-close-rule-modal").addEventListener("click", () => document.getElementById("rule-modal-backdrop").classList.add("hidden"));
     document.getElementById("btn-cancel-rule").addEventListener("click", () => document.getElementById("rule-modal-backdrop").classList.add("hidden"));
-    document.getElementById("btn-review-rule").addEventListener("click", () => {
+    function buildPendingRulePayload() {
       const conds = [...document.querySelectorAll("#rb-conditions .cond-row")].map(row => {
         const field = row.querySelector(".rb-field").value;
         const op = row.querySelector(".rb-op").value;
@@ -1169,19 +1192,25 @@
         }
         return { field, op, value };
       });
-      state.pendingRulePayload = {
+      return {
         name: document.getElementById("rb-name").value.trim(),
         typology: document.getElementById("rb-typology").value,
         severity: document.getElementById("rb-severity").value,
         logic: document.getElementById("rb-logic").value,
         conditions: conds
       };
+    }
+
+    document.getElementById("btn-review-rule").addEventListener("click", () => {
+      state.pendingRulePayload = buildPendingRulePayload();
       document.getElementById("confirm-modal-backdrop").classList.remove("hidden");
     });
     document.getElementById("btn-confirm-cancel").addEventListener("click", () => document.getElementById("confirm-modal-backdrop").classList.add("hidden"));
     document.getElementById("btn-confirm-save").addEventListener("click", async () => {
       try {
-        await apiJson("/api/rules", { method: "POST", body: JSON.stringify(state.pendingRulePayload) });
+        const payload = state.pendingRulePayload || buildPendingRulePayload();
+        await apiJson("/api/rules", { method: "POST", body: JSON.stringify(payload) });
+        state.pendingRulePayload = null;
         document.getElementById("confirm-modal-backdrop").classList.add("hidden");
         document.getElementById("rule-modal-backdrop").classList.add("hidden");
         showBanner("Saved new immutable rule and updated ruleset_hash.");
