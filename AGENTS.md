@@ -7,12 +7,12 @@ AML transaction monitoring engine with declarative YAML rules, rolling SQLite wi
 | Folder / File | Role | Target Modules |
 | :--- | :--- | :--- |
 | [CONTEXT.md](CONTEXT.md) | L1 Contract | Module boundaries, inputs, and verification rules |
-| [README.md](README.md) | Overview | Design note, setup steps, assumptions, and tradeoffs |
+| [README.md](README.md) | Overview | Design note, quickstart, assumptions, and tradeoffs |
 | [aml/](aml/) | Core Package | `db.py`, `normalize.py`, `ruleset.py`, `engine.py`, `dataset_generator.py` |
 | [config/](config/) | Declarative Config | `rules.yaml` |
 | [static/](static/) | Analyst Console | `index.html` browser-based BSA Analyst UI |
 | [tests/](tests/) | Verification | `test_engine.py`, `test_api_and_generator.py` |
-| [docs/](docs/) | Visual Docs | `architecture.html` (generated via `archify`) |
+| [docs/](docs/) | Visuals & ADRs | `system-visuals.html` and `decisions/ADR-001`..`003` |
 
 Root entrypoints:
 - `api.py`

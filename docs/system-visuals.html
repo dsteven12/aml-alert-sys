@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>aml-alert-system_v2 — Scoped v1 System Visuals</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --accent: #0f172a;
+      --blue: #2563eb;
+      --green: #15803d;
+      --amber: #d97706;
+      --red: #dc2626;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 13.5px; line-height: 1.5; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .pill-group { display: inline-flex; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 3px; }
+    .pill-btn { border: none; background: transparent; padding: 6px 14px; border-radius: 999px; cursor: pointer; font-size: 12.5px; color: var(--text-secondary); }
+    .pill-btn.active { background: var(--accent); color: #ffffff; font-weight: 600; }
+    .container { max-width: 1240px; margin: 0 auto; padding: 22px; }
+    .hidden { display: none; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--surface-muted); color: var(--text-secondary); }
+    .badge-blue { background: #eff6ff; color: var(--blue); }
+    .badge-green { background: #f0fdf4; color: var(--green); }
+    .badge-red { background: #fef2f2; color: var(--red); }
+    .stage-btn { text-align: left; cursor: pointer; width: 100%; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 14px; }
+    .stage-btn.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .stage-btn.active .badge { background: rgba(255,255,255,0.2); color: #ffffff; }
+    pre { background: var(--surface-muted); padding: 12px; border-radius: 8px; overflow-x: auto; font-family: var(--mono); font-size: 12px; margin: 8px 0 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { background: var(--surface-muted); color: var(--text-secondary); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <strong>aml-alert-system_v2</strong>
+      <span style="color:var(--text-muted);margin-left:8px;">Scoped v1 Architecture &amp; Data-Flow Explorer</span>
+    </div>
+    <div class="pill-group" id="view-tabs">
+      <button class="pill-btn active" data-view="pipeline">Pipeline &amp; Modules</button>
+      <button class="pill-btn" data-view="schema">5-Table SQLite Schema</button>
+      <button class="pill-btn" data-view="api">FastAPI Surface</button>
+      <button class="pill-btn" data-view="scenarios">v1 Scenarios</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="view-pipeline">
+      <div class="grid-4" id="stage-cards"></div>
+      <div class="card" id="stage-detail" style="margin-top:16px;"></div>
+    </section>
+
+    <section id="view-schema" class="hidden">
+      <div class="grid-2" id="schema-cards"></div>
+    </section>
+
+    <section id="view-api" class="hidden">
+      <div class="card">
+        <h3 style="margin:0 0 10px;">FastAPI Endpoints (<code>api.py</code>)</h3>
+        <table>
+          <thead><tr><th>Method &amp; Path</th><th>Purpose</th><th>Error Mapping</th></tr></thead>
+          <tbody id="api-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-scenarios" class="hidden">
+      <div class="grid-2" id="scenario-cards"></div>
+    </section>
+  </main>
+
+  <script>
+    const STAGES = [
+      {
+        title: "1. Ingest & UTC Quarantine",
+        module: "aml/normalize.py + aml/db.py",
+        summary: "Validates required fields, converts offsets to UTC (+00:00), and isolates malformed rows without halting valid rows.",
+        contract: "Input: raw JSON dict[] -> Output: transactions + quarantined_transactions + ingest_runs",
+        code: "if dt.tzinfo is None:\n    raise ValueError('Timestamp must include an explicit timezone offset')\nINSERT INTO transactions (...) ON CONFLICT(tx_id) DO NOTHING"
+      },
+      {
+        title: "2. Rolling SQL Windows",
+        module: "aml/engine.py",
+        summary: "Queries [T - window_days, T] inclusive on indexed (customer_id, timestamp) for count, sum, and zero-guarded ratio.",
+        contract: "Input: normalized tx + agg_def -> Output: (metric_value, contributing_tx_ids)",
+        code: "WHERE customer_id = ? AND timestamp >= ? AND timestamp <= ?\nAND amount >= ? AND amount < 10000  -- excludes CTR $10,000"
+      },
+      {
+        title: "3. Declarative YAML Rules",
+        module: "aml/ruleset.py + config/rules.yaml",
+        summary: "Validates rule bounds, computes SHA-256 ruleset_hash, and evaluates all conditions without short-circuiting.",
+        contract: "Input: rule + context -> Output: (fired, condition_results) -> alerts.evidence_json",
+        code: "ALT_{rule_id}_v{rule_version}_{tx_id}\nON CONFLICT(alert_id) DO NOTHING"
+      },
+      {
+        title: "4. Customer Case Routing",
+        module: "aml/engine.py + api.py + static/index.html",
+        summary: "Groups alerts by customer_id into OPEN/IN_REVIEW cases, escalates severity, and never reopens CLOSED cases.",
+        contract: "Input: alert + severity -> Output: severity-ranked queue + 3-tab Analyst Dossier",
+        code: "if next_status == 'CLOSED' and next_disposition not in VALID_DISPOSITIONS:\n    raise ValueError('Closing a case requires a valid disposition')"
+      }
+    ];
+
+    const TABLES = [
+      { name: "transactions", pk: "tx_id TEXT PRIMARY KEY", idx: "idx_transactions_customer_ts(customer_id, timestamp)", cols: "customer_id, timestamp (+00:00), tx_type, amount, direction, channel, counterparty_id, country, raw_json" },
+      { name: "quarantined_transactions", pk: "id INTEGER PRIMARY KEY AUTOINCREMENT", idx: "—", cols: "tx_id, raw_payload, error_reason, quarantined_at" },
+      { name: "cases", pk: "case_id TEXT PRIMARY KEY", idx: "—", cols: "customer_id, status (OPEN/IN_REVIEW/CLOSED), severity, assignee, disposition, notes, created_at, updated_at" },
+      { name: "alerts", pk: "alert_id TEXT PRIMARY KEY", idx: "—", cols: "case_id, rule_id, tx_id, customer_id, severity, ruleset_hash, evidence_json, created_at" },
+      { name: "ingest_runs", pk: "run_id INTEGER PRIMARY KEY AUTOINCREMENT", idx: "—", cols: "total_rows, inserted, duplicates_skipped, quarantined, alerts_created, cases_opened, created_at" }
+    ];
+
+    const ROUTES = [
+      ["GET /", "Serves static/index.html BSA Analyst Console", "200 HTML"],
+      ["GET /overview", "Returns has_run, KPI counts, active ruleset version & SHA-256 hash", "200 JSON"],
+      ["POST /ingest & /ingest/synthetic", "Ingests JSON batch or 5,000-row synthetic baseline", "200 JSON"],
+      ["POST /api/reset", "Clears runtime tables while preserving config/rules.yaml", "200 JSON"],
+      ["GET /quarantine", "Lists malformed rows ordered newest-first", "200 JSON"],
+      ["GET /rules & /api/rules/schema", "Returns YAML audit text, ruleset_hash, and typed field_definitions", "200 JSON"],
+      ["POST /api/rules", "Validates and appends immutable rule to config/rules.yaml", "201 / 400"],
+      ["PATCH /api/rules/{rule_id}/toggle", "Toggles enabled flag and reloads AMLEngine", "200 / 404"],
+      ["PUT /api/rules/{rule_id}", "Rejected: rules are immutable in v1", "405 Method Not Allowed"],
+      ["GET /cases & /cases/{case_id}", "Severity-ranked queue and full dossier with contributing_transactions", "200 / 404 CaseNotFound"],
+      ["PATCH /cases/{case_id}", "Updates status, assignee, disposition, and notes", "200 / 400 / 404"]
+    ];
+
+    const SCENARIOS = [
+      { title: "Cash Structuring (STRUCTURING)", badge: "HIGH", detail: "3+ cash deposits ($8,000-$9,999) within [T - 5d, T]. Exact $10,000 CTR deposits are excluded by amount < 10000." },
+      { title: "High-Risk Jurisdiction (HIGH_RISK_JURISDICTION)", badge: "CRITICAL", detail: "Country in [IR, KP, SY, MM] with amount >= $1,000. Multi-typology customers escalate one shared case to CRITICAL." },
+      { title: "Quarantine & Replay Idempotency", badge: "0 Dupes", detail: "28 malformed rows go to quarantined_transactions without stopping valid rows. Replaying the 5,000-row batch creates 0 duplicate alerts." },
+      { title: "Closed Case Invariant", badge: "Audit-Safe", detail: "Closing requires CLOSED_NO_ACTION, SAR_ESCALATED, or FALSE_POSITIVE. New alerts for a CLOSED customer open a fresh case." }
+    ];
+
+    let activeStage = 0;
+    function renderPipeline() {
+      document.getElementById("stage-cards").innerHTML = STAGES.map((s, i) => `
+        <button class="stage-btn ${activeStage === i ? "active" : ""}" data-s="${i}">
+          <div style="font-weight:700;margin-bottom:6px;">${s.title}</div>
+          <span class="badge">${s.module}</span>
+        </button>
+      `).join("");
+      const cur = STAGES[activeStage];
+      document.getElementById("stage-detail").innerHTML = `
+        <h3 style="margin:0 0 6px;">${cur.title}</h3>
+        <p style="margin:0 0 8px;color:var(--text-secondary);">${cur.summary}</p>
+        <div class="mono" style="color:var(--blue);">${cur.contract}</div>
+        <pre>${cur.code}</pre>
+      `;
+      document.querySelectorAll("[data-s]").forEach(b => b.addEventListener("click", () => { activeStage = Number(b.dataset.s); renderPipeline(); }));
+    }
+
+    document.getElementById("schema-cards").innerHTML = TABLES.map(t => `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong class="mono">${t.name}</strong>
+          <span class="badge badge-blue">${t.pk}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">Index: <span class="mono">${t.idx}</span></div>
+        <div class="mono" style="font-size:12px;">${t.cols}</div>
+      </div>
+    `).join("");
+
+    document.getElementById("api-rows").innerHTML = ROUTES.map(r => `
+      <tr><td class="mono"><strong>${r[0]}</strong></td><td>${r[1]}</td><td class="mono">${r[2]}</td></tr>
+    `).join("");
+
+    document.getElementById("scenario-cards").innerHTML = SCENARIOS.map(sc => `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong>${sc.title}</strong>
+          <span class="badge badge-green">${sc.badge}</span>
+        </div>
+        <p style="margin:0;color:var(--text-secondary);">${sc.detail}</p>
+      </div>
+    `).join("");
+
+    document.querySelectorAll("#view-tabs .pill-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#view-tabs .pill-btn").forEach(b => b.classList.toggle("active", b === btn));
+        ["pipeline", "schema", "api", "scenarios"].forEach(v => {
+          document.getElementById("view-" + v).classList.toggle("hidden", v !== btn.dataset.view);
+        });
+      });
+    });
+
+    renderPipeline();
+  </script>
+</body>
+</html>
