@@ -211,8 +211,9 @@ def test_validate_ruleset_rejects_boolean_window_days_and_bad_operator() -> None
 def test_load_ruleset_returns_deterministic_sha256_hash() -> None:
     """Verify load_ruleset validates config/rules.yaml and produces a stable 64-char SHA-256 hash."""
     ruleset, ruleset_hash = load_ruleset("config/rules.yaml")
+    rule_ids = {r["id"] for r in ruleset["rules"]}
 
-    assert len(ruleset["rules"]) == 2
+    assert {"RULE_STRUCTURING_5D", "RULE_HIGH_RISK_JURISDICTION"}.issubset(rule_ids)
     assert len(ruleset_hash) == 64
     assert ruleset_hash == compute_ruleset_hash(ruleset)
 
