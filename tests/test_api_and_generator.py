@@ -122,10 +122,11 @@ def test_api_rules_schema_create_toggle_and_immutability(client) -> None:
     assert created.status_code == 201
     rule_id = created.json()["rule"]["id"]
     assert rule_id == "RULE_LARGE_WIRE_WATCH"
+    assert created.json()["rule"]["enabled"] is False
 
     toggled = test_client.patch(f"/api/rules/{rule_id}/toggle")
     assert toggled.status_code == 200
-    assert toggled.json()["rule"]["enabled"] is False
+    assert toggled.json()["rule"]["enabled"] is True
 
     put_res = test_client.put(f"/api/rules/{rule_id}", json={"severity": "LOW"})
     assert put_res.status_code == 405

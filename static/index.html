@@ -615,8 +615,8 @@
       {
         view: "rules", target: "#confirm-modal-backdrop .modal",
         title: "6. Create Rule (3/3): Confirm & Background Safety",
-        solves: "What This Solves: Opens the confirmation gate before writing config/rules.yaml. You can click Back to cancel, or Confirm & Save to activate the rule.",
-        guarantee: "Technical Guarantee: In the background, POST /api/rules rejects bool numbers or empty lists (400), updates the SHA-256 ruleset_hash, enforces PUT 405 immutability, and keeps historical alerts' original evidence_json.",
+        solves: "What This Solves: Opens the confirmation gate before writing config/rules.yaml. New rules save as Disabled by default so you can review them in the catalog before enabling.",
+        guarantee: "Technical Guarantee: In the background, POST /api/rules defaults enabled to false, rejects bool numbers or empty lists (400), updates the SHA-256 ruleset_hash, enforces PUT 405 immutability, and keeps historical alerts' original evidence_json.",
         onEnter: async () => {
           await populateDemoRuleExample(true);
           state.pendingRulePayload = buildPendingRulePayload();
@@ -1213,7 +1213,7 @@
         state.pendingRulePayload = null;
         document.getElementById("confirm-modal-backdrop").classList.add("hidden");
         document.getElementById("rule-modal-backdrop").classList.add("hidden");
-        showBanner("Saved new immutable rule and updated ruleset_hash.");
+        showBanner("Saved new immutable rule (disabled by default) and updated ruleset_hash.");
         await Promise.all([loadRules(), loadOverview()]);
       } catch (err) {
         document.getElementById("confirm-modal-backdrop").classList.add("hidden");
