@@ -380,3 +380,36 @@ def test_api_cases_rule_id_filter_and_ui_cascading_dropdown(client) -> None:
     html = test_client.get("/").text
     assert "filter-rule" in html
     assert "syncRuleFilterOptions" in html
+
+
+def test_api_rejects_reopening_closed_case_with_400(client) -> None:
+    """Verify PATCH /cases/{id} returns 400 when attempting to reopen a CLOSED case."""
+    test_client, _ = client
+    test_client.post(
+        "/ingest",
+        json=[
+            {
+                "tx_id": "TX_API_NO_REOPEN",
+                "customer_id": "CUST_API_NO_REOPEN",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "KP",
+                "amount": 2500.0,
+            }
+        ],
+    )
+    case_id = test_client.get("/cases").json()[0]["case_id"]
+    close_res = test_client.patch(
+        f"/cases/{case_id}",
+        json={"status": "CLOSED", "disposition": "FALSE_POSITIVE"},
+    )
+    assert close_res.status_code == 200
+
+    reopen_res = test_client.patch(f"/cases/{case_id}", json={"status": "IN_REVIEW"})
+    assert reopen_res.status_code == 400
+    assert "Closed cases" in reopen_res.json()["detail"]
+
+    html = test_client.get("/").text
+    assert "cannot be reopened" in html
