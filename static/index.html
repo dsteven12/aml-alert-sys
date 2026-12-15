@@ -361,6 +361,9 @@
               <option value="STRUCTURING">Cash Structuring</option>
               <option value="HIGH_RISK_JURISDICTION">High-Risk Jurisdiction</option>
             </select>
+            <select class="select" id="filter-rule" aria-label="Filter by rule">
+              <option value="">All Rules</option>
+            </select>
             <input class="input" id="filter-search" type="search" placeholder="Search customer or case ID..." aria-label="Search customer or case ID" />
           </div>
         </div>
@@ -371,7 +374,7 @@
               <tr>
                 <th>Case ID</th>
                 <th>Customer</th>
-                <th>Triggered Typologies</th>
+                <th>Triggered Rules &amp; Typologies</th>
                 <th>Alerts</th>
                 <th>Flagged Vol.</th>
                 <th>Assignee</th>
@@ -759,12 +762,28 @@
       document.getElementById("kpi-sar-sub").textContent = `Closed total: ${ov.closed_cases}`;
     }
 
+    function syncRuleFilterOptions() {
+      const ruleSelect = document.getElementById("filter-rule");
+      const prev = ruleSelect.value;
+      const typ = document.getElementById("filter-typology").value;
+      const rules = (state.rulesData && state.rulesData.ruleset) || [];
+      const matching = typ ? rules.filter(r => r.typology === typ) : rules;
+      ruleSelect.innerHTML = `<option value="">All Rules</option>` + matching.map(r =>
+        `<option value="${esc(r.id)}">${esc(r.name)} (${esc(r.id)})</option>`
+      ).join("");
+      if (matching.some(r => r.id === prev)) {
+        ruleSelect.value = prev;
+      }
+    }
+
     async function loadCases() {
       const params = new URLSearchParams();
       if (state.statusFilter) params.set("status", state.statusFilter);
       const typ = document.getElementById("filter-typology").value;
+      const ruleId = document.getElementById("filter-rule").value;
       const q = document.getElementById("filter-search").value.trim();
       if (typ) params.set("typology", typ);
+      if (ruleId) params.set("rule_id", ruleId);
       if (q) params.set("search", q);
       const cases = await apiJson("/cases?" + params.toString());
       state.cases = cases;
@@ -777,7 +796,10 @@
         <tr class="clickable" data-case-id="${esc(c.case_id)}">
           <td class="mono"><span class="sev-pill sev-${esc(c.severity)}">${esc(c.severity)}</span><div style="margin-top:4px;">${esc(c.case_id)}</div></td>
           <td class="mono">${esc(c.customer_id)}</td>
-          <td>${c.typologies.map(t => `<span class="sev-pill sev-LOW" style="margin-right:4px;">${esc(t)}</span>`).join("")}</td>
+          <td>
+            <div>${c.typologies.map(t => `<span class="sev-pill sev-LOW" style="margin-right:4px;">${esc(t)}</span>`).join("")}</div>
+            <div style="margin-top:4px;font-size:11.5px;color:var(--text-secondary);">${(c.rule_names || c.rule_ids || []).map(rn => `<span class="mono" style="display:inline-block;margin-right:6px;">${esc(rn)}</span>`).join("")}</div>
+          </td>
           <td class="mono">${c.alert_count}</td>
           <td class="mono">${fmtMoney(c.flagged_volume)}</td>
           <td>${esc(c.assignee || "Unassigned")}</td>
@@ -974,6 +996,7 @@
       const [rulesData, schema] = await Promise.all([apiJson("/rules"), apiJson("/api/rules/schema")]);
       state.rulesData = rulesData;
       state.rulesSchema = schema;
+      syncRuleFilterOptions();
       const activeCount = rulesData.ruleset.filter(r => r.enabled !== false).length;
       document.getElementById("rules-subtitle").textContent = `Active ruleset ${rulesData.version} · SHA-256 ${rulesData.ruleset_hash.slice(0, 12)} · ${activeCount} active rules`;
       document.getElementById("yaml-audit-text").value = rulesData.rules_yaml;
@@ -1178,13 +1201,19 @@
       document.querySelectorAll("#case-status-pills .pill").forEach(x => x.classList.toggle("active", x === p));
       loadCases();
     }));
-    document.getElementById("filter-typology").addEventListener("change", loadCases);
+    document.getElementById("filter-typology").addEventListener("change", () => {
+      syncRuleFilterOptions();
+      loadCases();
+    });
+    document.getElementById("filter-rule").addEventListener("change", loadCases);
     document.getElementById("filter-search").addEventListener("input", loadCases);
 
     document.getElementById("btn-run-pipeline").addEventListener("click", async () => {
       try {
         const res = await apiJson("/ingest/synthetic", { method: "POST" });
-        showBanner(`Evaluated ${res.ingest.total_rows} rows: ${res.ingest.alerts_created} alerts across ${res.ingest.cases_opened} cases.`);
+        const disabledCount = ((state.rulesData && state.rulesData.ruleset) || []).filter(r => r.enabled === false).length;
+        const disabledNote = disabledCount ? ` (${disabledCount} disabled rule(s) skipped)` : "";
+        showBanner(`Evaluated ${res.ingest.total_rows} rows: ${res.ingest.alerts_created} alerts across ${res.ingest.cases_opened} cases.${disabledNote}`);
         await Promise.all([loadOverview(), loadCases()]);
       } catch (err) {
         showBanner(err.message, true);
@@ -1325,7 +1354,7 @@
 
     (async () => {
       try {
-        await Promise.all([loadOverview(), loadCases()]);
+        await Promise.all([loadOverview(), loadRules(), loadCases()]);
       } catch (err) {
         showBanner(err.message, true);
       }
