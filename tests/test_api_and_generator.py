@@ -225,3 +225,18 @@ def test_demo_tour_includes_rule_builder_workflow_and_safety_guards(client) -> N
     assert "confirm-modal-backdrop" in html
     assert "405" in html
     assert "evidence_json" in html
+
+
+def test_api_returns_uniform_string_error_on_422_and_ui_formats_detail_arrays(client) -> None:
+    """Verify 422 validation errors return readable strings and UI uses buildPendingRulePayload."""
+    test_client, _ = client
+
+    res = test_client.post("/api/rules", json=None)
+    assert res.status_code == 422
+    body = res.json()
+    assert body["error"] == "Validation Error"
+    assert isinstance(body["detail"], str)
+
+    html = test_client.get("/").text
+    assert "buildPendingRulePayload" in html
+    assert "formatApiError" in html

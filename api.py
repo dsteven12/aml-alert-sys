@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from fastapi import Body, FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 import yaml
 
@@ -303,6 +304,15 @@ def create_app(
     @app.exception_handler(ValueError)
     async def _handle_value_error(_: Request, exc: ValueError) -> JSONResponse:
         return _error(400, "Bad Request", str(exc))
+
+    @app.exception_handler(RequestValidationError)
+    async def _handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # Flatten FastAPI/Pydantic error dicts into a readable string so UI banners never show [object Object].
+        parts = [
+            f"{'.'.join(str(loc) for loc in err.get('loc', ()))}: {err.get('msg', 'Invalid input')}"
+            for err in exc.errors()
+        ]
+        return _error(422, "Validation Error", "; ".join(parts) or "Invalid request payload")
 
     @app.get("/", include_in_schema=False)
     def serve_console() -> HTMLResponse:
