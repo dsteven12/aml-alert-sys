@@ -594,19 +594,31 @@
       },
       {
         view: "rules", target: "#rules-catalog-panel",
-        title: "3. Declarative Rules & SHA-256 Audit",
-        solves: "What This Solves: Lets compliance teams inspect and toggle rules without editing YAML syntax by hand.",
-        guarantee: "Technical Guarantee: Every rule change passes gatekeeper validation and updates the canonical SHA-256 ruleset_hash."
+        title: "3. Declarative Rules & Catalog",
+        solves: "What This Solves: Lets compliance teams inspect and toggle active rules without editing YAML syntax by hand.",
+        guarantee: "Technical Guarantee: PATCH /api/rules/{id}/toggle updates config/rules.yaml, reloads AMLEngine, and recalculates the SHA-256 ruleset_hash."
+      },
+      {
+        view: "rules", target: "#btn-open-rule-builder",
+        title: "4. Adding a New Rule Step by Step",
+        solves: "What This Solves: 1) Click + Create Rule and pick a typology to load defaults. 2) Choose each field to lock valid operators and typed dropdown or number inputs. 3) Confirm the hash update before saving.",
+        guarantee: "Technical Guarantee: GET /api/rules/schema drives syncFieldAndOp and renderValueControl so analysts cannot enter invalid field names, typos, or unsupported operators."
+      },
+      {
+        view: "rules", target: "#rules-subtabs",
+        title: "5. Background Safety Guardrails",
+        solves: "What This Solves: Protects production monitoring when new rules are added. The YAML Audit View stays read-only, existing rules cannot be overwritten, and past alerts keep their exact audit proof.",
+        guarantee: "Technical Guarantee: POST /api/rules rejects bool numbers and empty lists (400), PUT returns 405 immutability, validate_ruleset checks all bounds, and historical alerts keep their original evidence_json snapshot."
       },
       {
         view: "pipeline", target: "#pipeline-stages",
-        title: "4. Four-Stage Decision Pipeline",
+        title: "6. Four-Stage Decision Pipeline",
         solves: "What This Solves: Explains how raw payments flow from UTC normalization through rolling windows into customer cases.",
         guarantee: "Technical Guarantee: Rolling SQL windows query [T - window_days, T] inclusive with parameterized bounds."
       },
       {
         view: "quarantine", target: "#quarantine-tbody",
-        title: "5. Quarantine & Replay Safety",
+        title: "7. Quarantine & Replay Safety",
         solves: "What This Solves: Isolates malformed rows with clear rejection reasons while keeping valid transactions moving.",
         guarantee: "Technical Guarantee: ON CONFLICT(tx_id) DO NOTHING and version-scoped alert IDs guarantee zero duplicates on replay."
       }
