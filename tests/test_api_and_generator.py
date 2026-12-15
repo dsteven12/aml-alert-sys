@@ -176,3 +176,19 @@ def test_api_cases_queue_dossier_and_disposition_errors(client) -> None:
     assert good_close.status_code == 200
     assert good_close.json()["status"] == "CLOSED"
     assert good_close.json()["disposition"] == "SAR_ESCALATED"
+
+
+def test_root_serves_bsa_analyst_console_html(client) -> None:
+    """Verify GET / serves the full BSA Analyst Console HTML with Rule Builder and Demo Tour."""
+    test_client, _ = client
+    res = test_client.get("/")
+
+    assert res.status_code == 200
+    assert "text/html" in res.headers["content-type"]
+    html = res.text
+    assert "BSA Analyst Console" in html
+    assert "btn-demo-tour" in html
+    assert "syncFieldAndOp" in html
+    assert "renderValueControl" in html
+    assert "Rule Evidence" in html
+    assert "TOUR_STEPS" in html

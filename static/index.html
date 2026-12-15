@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BSA Analyst Console — AML Transaction Monitoring</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --accent: #0f172a;
+      --accent-hover: #1e293b;
+      --blue: #2563eb;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --green: #15803d;
+      --green-bg: #f0fdf4;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+      font-size: 14px;
+    }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 2px;
+    }
+    .sidebar {
+      width: 248px;
+      background: #0f172a;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px 14px;
+      flex-shrink: 0;
+    }
+    .brand { padding: 4px 10px 18px; border-bottom: 1px solid #1e293b; margin-bottom: 14px; }
+    .brand-title { font-weight: 700; font-size: 15px; color: #ffffff; }
+    .brand-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .nav-btn {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-size: 13.5px;
+      margin-bottom: 4px;
+      text-align: left;
+    }
+    .nav-btn:hover { background: #1e293b; color: #ffffff; }
+    .nav-btn.active { background: #2563eb; color: #ffffff; font-weight: 600; }
+    .nav-btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+    .badge-count {
+      background: #1e293b;
+      color: #e2e8f0;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .nav-btn.active .badge-count { background: rgba(255,255,255,0.2); color: #ffffff; }
+    .sidebar-footer {
+      background: #1e293b;
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .breadcrumb { font-size: 14px; font-weight: 600; color: var(--text); }
+    .breadcrumb span { color: var(--text-muted); font-weight: 400; }
+    .topbar-actions { display: flex; gap: 8px; align-items: center; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--surface-muted); }
+    .btn-primary { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .content { padding: 24px; max-width: 1360px; width: 100%; }
+    .status-banner {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 13px;
+    }
+    .status-banner.error { background: var(--red-bg); border-color: #fecaca; color: #991b1b; }
+    .hidden { display: none !important; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi-val { font-size: 28px; font-weight: 700; margin: 6px 0 4px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; color: var(--text-muted); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .pill-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .pill.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .input, .select, .textarea {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-family: var(--sans);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      padding: 11px 14px;
+      background: var(--surface-muted);
+      color: var(--text-secondary);
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td { padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tr.clickable:hover { background: #f8fafc; cursor: pointer; }
+    .sev-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .sev-CRITICAL { background: var(--red-bg); color: var(--red); }
+    .sev-HIGH { background: var(--amber-bg); color: var(--amber); }
+    .sev-MEDIUM { background: #eff6ff; color: var(--blue); }
+    .sev-LOW { background: var(--surface-muted); color: var(--text-muted); }
+    .sev-PASS { background: var(--green-bg); color: var(--green); }
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      justify-content: flex-end;
+      z-index: 40;
+    }
+    .drawer {
+      width: min(760px, 100vw);
+      background: var(--surface);
+      height: 100%;
+      overflow-y: auto;
+      padding: 24px;
+      box-shadow: -8px 0 24px rgba(15, 23, 42, 0.15);
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+    .modal {
+      width: min(720px, 100%);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 22px;
+      border: 1px solid var(--border);
+    }
+    .cond-row {
+      display: grid;
+      grid-template-columns: 1.2fr 1.1fr 1.4fr auto;
+      gap: 8px;
+      align-items: start;
+      margin-bottom: 8px;
+    }
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .stage-node {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .stage-node.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .stage-arrow { color: var(--text-muted); font-weight: 700; text-align: center; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) {
+      .pipeline-grid { grid-template-columns: 1fr; }
+      .stage-arrow { display: none; }
+      .two-col { grid-template-columns: 1fr; }
+      .cond-row { grid-template-columns: 1fr; }
+    }
+    .tour-popover {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      width: min(420px, calc(100vw - 32px));
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 12px;
+      padding: 18px;
+      z-index: 60;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35);
+    }
+    .tour-highlight { outline: 3px solid var(--blue) !important; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div>
+      <div class="brand">
+        <div class="brand-title">BSA Analyst Console</div>
+        <div class="brand-sub">AML Transaction Monitoring</div>
+      </div>
+      <nav aria-label="Primary navigation">
+        <button class="nav-btn active" data-view="cases" id="nav-cases">
+          <span>Case Queue</span>
+          <span class="badge-count" id="badge-cases">0</span>
+        </button>
+        <button class="nav-btn" data-view="pipeline" id="nav-pipeline">
+          <span>Pipeline Flow</span>
+        </button>
+        <button class="nav-btn" data-view="rules" id="nav-rules">
+          <span>Rules</span>
+        </button>
+        <button class="nav-btn" data-view="quarantine" id="nav-quarantine">
+          <span>Quarantine &amp; API</span>
+          <span class="badge-count" id="badge-quarantine">0</span>
+        </button>
+      </nav>
+    </div>
+    <div class="sidebar-footer">
+      <div style="font-weight:600;color:#fff;margin-bottom:4px;">Active Ruleset</div>
+      <div>Version: <span class="mono" id="sb-version">1.0.0</span></div>
+      <div>Hash: <span class="mono" id="sb-hash">—</span></div>
+      <div>Customers: <span class="mono" id="sb-customers">—</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="breadcrumb"><span>BSA Compliance /</span> <span id="breadcrumb-view" style="color:var(--text);font-weight:600;">Case Queue</span></div>
+      <div class="topbar-actions">
+        <button class="btn" id="btn-demo-tour">Demo Tour</button>
+        <button class="btn" id="btn-reset-db">Reset DB</button>
+        <button class="btn btn-primary" id="btn-run-pipeline">Run Pipeline</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- View 1: Case Queue -->
+      <section id="view-cases">
+        <div class="kpi-grid" id="kpi-grid">
+          <div class="card">
+            <div class="kpi-label">Transactions Evaluated</div>
+            <div class="kpi-val" id="kpi-tx">—</div>
+            <div class="kpi-sub" id="kpi-tx-sub">Run pipeline to evaluate transactions</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">Alerts Generated</div>
+            <div class="kpi-val" id="kpi-alerts">—</div>
+            <div class="kpi-sub" id="kpi-alerts-sub">Quarantined rows: —</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">Active Cases</div>
+            <div class="kpi-val" id="kpi-active">—</div>
+            <div class="kpi-sub" id="kpi-active-sub">Open: — · In Review: —</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">SAR Escalations</div>
+            <div class="kpi-val" id="kpi-sar">—</div>
+            <div class="kpi-sub" id="kpi-sar-sub">Closed total: —</div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="pill-group" id="case-status-pills">
+            <button class="pill active" data-status="">All Cases</button>
+            <button class="pill" data-status="OPEN">Open</button>
+            <button class="pill" data-status="IN_REVIEW">In Review</button>
+            <button class="pill" data-status="CLOSED">Closed</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <select class="select" id="filter-typology" aria-label="Filter by typology">
+              <option value="">All Typologies</option>
+              <option value="STRUCTURING">Cash Structuring</option>
+              <option value="HIGH_RISK_JURISDICTION">High-Risk Jurisdiction</option>
+            </select>
+            <input class="input" id="filter-search" type="search" placeholder="Search customer or case ID..." aria-label="Search customer or case ID" />
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Case ID</th>
+                <th>Customer</th>
+                <th>Triggered Typologies</th>
+                <th>Alerts</th>
+                <th>Flagged Vol.</th>
+                <th>Assignee</th>
+                <th>Status / Disposition</th>
+                <th>Last Alert</th>
+              </tr>
+            </thead>
+            <tbody id="cases-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- View 2: Pipeline Flow -->
+      <section id="view-pipeline" class="hidden">
+        <div style="margin-bottom:14px;">
+          <h2 style="margin:0 0 4px;font-size:18px;">Decision Pipeline Architecture</h2>
+          <div style="color:var(--text-muted);font-size:13px;">Inspect each deterministic stage from raw ingestion to analyst case routing.</div>
+        </div>
+        <div class="pipeline-grid" id="pipeline-stages"></div>
+        <div class="card" id="pipeline-focus"></div>
+      </section>
+
+      <!-- View 3: Rules -->
+      <section id="view-rules" class="hidden">
+        <div class="toolbar">
+          <div>
+            <h2 style="margin:0 0 4px;font-size:18px;">Rules Configuration</h2>
+            <div style="color:var(--text-muted);font-size:13px;" id="rules-subtitle">Loading active ruleset...</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div class="pill-group" id="rules-subtabs">
+              <button class="pill active" data-subtab="catalog">Rule Catalog</button>
+              <button class="pill" data-subtab="yaml">YAML Audit View</button>
+            </div>
+            <button class="btn btn-primary" id="btn-open-rule-builder">+ Create Rule</button>
+          </div>
+        </div>
+
+        <div id="rules-catalog-panel" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th>Typology</th>
+                <th>Severity</th>
+                <th>Conditions (ALL/ANY)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="rules-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="rules-yaml-panel" class="card hidden">
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Read-only YAML audit view (managed via Rule Builder and SHA-256 gatekeeper validation).</div>
+          <textarea id="yaml-audit-text" class="textarea mono" rows="20" style="width:100%;" readonly aria-label="Read-only rules YAML"></textarea>
+        </div>
+      </section>
+
+      <!-- View 4: Quarantine & API -->
+      <section id="view-quarantine" class="hidden">
+        <div class="two-col" style="margin-bottom:18px;">
+          <div class="card">
+            <h3 style="margin:0 0 8px;font-size:15px;">Ingestion API Playground</h3>
+            <textarea id="ingest-json-input" class="textarea mono" rows="9" style="width:100%;margin-bottom:10px;" aria-label="JSON transaction batch"></textarea>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" id="btn-send-payload">Send Payload</button>
+              <button class="btn" id="btn-replay-batch">Replay Duplicate Batch</button>
+              <a class="btn" href="/docs" target="_blank" rel="noopener">Open Swagger /docs</a>
+            </div>
+          </div>
+          <div class="card">
+            <h3 style="margin:0 0 8px;font-size:15px;">Last API Response Summary</h3>
+            <pre id="ingest-response-box" class="mono" style="background:var(--surface-muted);padding:12px;border-radius:8px;overflow:auto;max-height:220px;margin:0;font-size:12px;">No manual payload sent yet.</pre>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <div style="padding:12px 14px;font-weight:600;border-bottom:1px solid var(--border);" id="quarantine-title">Quarantined Malformed Rows (0)</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Tx ID</th>
+                <th>Rejection Reason</th>
+                <th>Raw Payload</th>
+                <th>Quarantined At</th>
+              </tr>
+            </thead>
+            <tbody id="quarantine-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Case Dossier Slide-Over Drawer -->
+  <div id="case-drawer-backdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Case Dossier">
+    <div class="drawer">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:14px;">
+        <div>
+          <div id="drawer-title" class="mono" style="font-size:16px;font-weight:700;"></div>
+          <div id="drawer-sub" style="font-size:12.5px;color:var(--text-muted);margin-top:4px;"></div>
+        </div>
+        <button class="btn btn-sm" id="btn-close-drawer" aria-label="Close case dossier">&times;</button>
+      </div>
+      <div class="pill-group" id="drawer-tabs" style="margin-bottom:16px;">
+        <button class="pill active" data-tab="triage">Triage &amp; Disposition</button>
+        <button class="pill" data-tab="evidence" id="tab-btn-evidence">Rule Evidence (0)</button>
+        <button class="pill" data-tab="txs" id="tab-btn-txs">Transactions (0)</button>
+      </div>
+      <div id="drawer-body"></div>
+    </div>
+  </div>
+
+  <!-- Rule Builder Modal -->
+  <div id="rule-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Create Immutable Rule">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 style="margin:0;font-size:16px;">Create Immutable Rule</h3>
+        <button class="btn btn-sm" id="btn-close-rule-modal" aria-label="Close rule builder">&times;</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:600;">Typology</label>
+          <select id="rb-typology" class="select" style="width:100%;margin-top:4px;"></select>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:600;">Severity</label>
+          <select id="rb-severity" class="select" style="width:100%;margin-top:4px;"></select>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:600;">Rule Name</label>
+          <input id="rb-name" class="input" style="width:100%;margin-top:4px;" />
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:600;">Logic Mode</label>
+          <select id="rb-logic" class="select" style="width:100%;margin-top:4px;">
+            <option value="ALL">ALL (AND)</option>
+            <option value="ANY">ANY (OR)</option>
+          </select>
+        </div>
+      </div>
+      <div id="rb-profile-box" class="card" style="background:var(--surface-muted);margin-bottom:12px;font-size:12px;"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong style="font-size:13px;">Conditions</strong>
+        <button class="btn btn-sm" id="btn-add-cond">+ Add Condition</button>
+      </div>
+      <div id="rb-conditions"></div>
+      <div id="rb-error" class="status-banner error hidden" style="margin-top:8px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button class="btn" id="btn-cancel-rule">Cancel</button>
+        <button class="btn btn-primary" id="btn-review-rule">Save Rule</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal for Rule Save -->
+  <div id="confirm-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Confirm Rule Change">
+    <div class="modal" style="max-width:460px;">
+      <h3 style="margin:0 0 8px;font-size:16px;">Confirm Ruleset Update</h3>
+      <p style="font-size:13px;color:var(--text-secondary);line-height:1.5;">
+        Saving this immutable rule updates <code>config/rules.yaml</code> and changes the active SHA-256 <code>ruleset_hash</code>. Historical alerts keep their original snapshot.
+      </p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button class="btn" id="btn-confirm-cancel">Back</button>
+        <button class="btn btn-primary" id="btn-confirm-save">Confirm &amp; Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Guided Demo Tour Popover -->
+  <div id="tour-popover" class="tour-popover hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span class="mono" id="tour-step-num" style="font-size:11px;color:#93c5fd;">Step 1 / 5</span>
+      <button class="btn btn-sm" id="btn-tour-close" aria-label="Close demo tour">&times;</button>
+    </div>
+    <h4 id="tour-title" style="margin:0 0 8px;font-size:15px;"></h4>
+    <p id="tour-solves" style="margin:0 0 8px;font-size:13px;color:#e2e8f0;line-height:1.45;"></p>
+    <p id="tour-guarantee" style="margin:0 0 12px;font-size:12px;color:#93c5fd;line-height:1.4;"></p>
+    <div style="display:flex;justify-content:space-between;">
+      <button class="btn btn-sm" id="btn-tour-prev">Previous</button>
+      <button class="btn btn-sm btn-primary" id="btn-tour-next">Next</button>
+    </div>
+  </div>
+
+  <script>
+    const OP_LABELS = {
+      ">": "Greater than (>)",
+      ">=": "Greater than or equal (>=)",
+      "<": "Less than (<)",
+      "<=": "Less than or equal (<=)",
+      "==": "Equals (==)",
+      "!=": "Not equals (!=)",
+      "in": "In list",
+      "not_in": "Not in list"
+    };
+    const COUNTRY_NAMES = {
+      KP: "North Korea (KP)", IR: "Iran (IR)", MM: "Myanmar (MM)", SY: "Syria (SY)",
+      RU: "Russia (RU)", BY: "Belarus (BY)", CU: "Cuba (CU)", AF: "Afghanistan (AF)",
+      VE: "Venezuela (VE)", US: "United States (US)", GB: "United Kingdom (GB)",
+      CA: "Canada (CA)", DE: "Germany (DE)", SG: "Singapore (SG)", FR: "France (FR)", JP: "Japan (JP)"
+    };
+    const TERM_LABELS = {
+      inbound: "Inbound", outbound: "Outbound", cash_deposit: "Cash", wire: "Wire Transfer (WIRE)",
+      ach: "ACH Transfer (ACH)", card: "Card Payment", OPEN: "Open", IN_REVIEW: "In Review",
+      CLOSED: "Closed", CLOSED_NO_ACTION: "Closed — No Action", SAR_ESCALATED: "Escalated — SAR Filing",
+      FALSE_POSITIVE: "False Positive"
+    };
+    const TOUR_STEPS = [
+      {
+        view: "cases", target: "#kpi-grid",
+        title: "1. Live Compliance Overview",
+        solves: "What This Solves: Shows evaluated transactions, alerts, active cases, and SAR escalations at a glance, starting cleanly with em-dashes before any batch runs.",
+        guarantee: "Technical Guarantee: GET /overview reads SQLite under RLock and tracks ingest_runs so unseeded startups never display fake zero counts."
+      },
+      {
+        view: "cases", target: "#cases-tbody",
+        title: "2. Severity-Ranked Case Queue",
+        solves: "What This Solves: Groups all alerts for one customer into a single investigation ranked CRITICAL first so analysts focus on urgent risk.",
+        guarantee: "Technical Guarantee: AMLEngine routes alerts into OPEN or IN_REVIEW cases and never reopens CLOSED cases."
+      },
+      {
+        view: "rules", target: "#rules-catalog-panel",
+        title: "3. Declarative Rules & SHA-256 Audit",
+        solves: "What This Solves: Lets compliance teams inspect and toggle rules without editing YAML syntax by hand.",
+        guarantee: "Technical Guarantee: Every rule change passes gatekeeper validation and updates the canonical SHA-256 ruleset_hash."
+      },
+      {
+        view: "pipeline", target: "#pipeline-stages",
+        title: "4. Four-Stage Decision Pipeline",
+        solves: "What This Solves: Explains how raw payments flow from UTC normalization through rolling windows into customer cases.",
+        guarantee: "Technical Guarantee: Rolling SQL windows query [T - window_days, T] inclusive with parameterized bounds."
+      },
+      {
+        view: "quarantine", target: "#quarantine-tbody",
+        title: "5. Quarantine & Replay Safety",
+        solves: "What This Solves: Isolates malformed rows with clear rejection reasons while keeping valid transactions moving.",
+        guarantee: "Technical Guarantee: ON CONFLICT(tx_id) DO NOTHING and version-scoped alert IDs guarantee zero duplicates on replay."
+      }
+    ];
+
+    let state = {
+      view: "cases",
+      statusFilter: "",
+      overview: null,
+      cases: [],
+      rulesData: null,
+      rulesSchema: null,
+      activeCase: null,
+      drawerTab: "triage",
+      txFilter: "ALL",
+      pipelineStage: 0,
+      tourIndex: 0,
+      pendingRulePayload: null
+    };
+
+    function esc(v) {
+      const d = document.createElement("div");
+      d.textContent = v == null ? "" : String(v);
+      return d.innerHTML;
+    }
+    function fmtMoney(n) { return "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function labelTerm(v) { return TERM_LABELS[v] || COUNTRY_NAMES[v] || String(v || "—"); }
+    function showBanner(msg, isError = false) {
+      const el = document.getElementById("status-banner");
+      el.textContent = msg;
+      el.className = "status-banner" + (isError ? " error" : "");
+      el.classList.remove("hidden");
+    }
+    async function apiJson(url, opts = {}) {
+      const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opts });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.error || "Request failed");
+      return data;
+    }
+
+    function switchView(view) {
+      state.view = view;
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+      ["cases", "pipeline", "rules", "quarantine"].forEach(v => {
+        document.getElementById("view-" + v).classList.toggle("hidden", v !== view);
+      });
+      const titles = { cases: "Case Queue", pipeline: "Pipeline Flow", rules: "Rules", quarantine: "Quarantine & API" };
+      document.getElementById("breadcrumb-view").textContent = titles[view];
+      if (view === "pipeline") renderPipeline();
+      if (view === "rules") loadRules();
+      if (view === "quarantine") loadQuarantine();
+    }
+
+    async function loadOverview() {
+      const ov = await apiJson("/overview");
+      state.overview = ov;
+      document.getElementById("sb-version").textContent = ov.ruleset_version;
+      document.getElementById("sb-hash").textContent = ov.ruleset_hash ? ov.ruleset_hash.slice(0, 12) : "—";
+      document.getElementById("sb-customers").textContent = ov.has_run ? ov.monitored_customers : "—";
+      document.getElementById("badge-cases").textContent = ov.active_cases;
+      document.getElementById("badge-quarantine").textContent = ov.quarantined_count;
+
+      if (!ov.has_run) {
+        ["kpi-tx", "kpi-alerts", "kpi-active", "kpi-sar"].forEach(id => { document.getElementById(id).textContent = "—"; });
+        document.getElementById("kpi-tx-sub").textContent = "Click Run Pipeline to evaluate transactions";
+        document.getElementById("kpi-alerts-sub").textContent = "Quarantined rows: —";
+        document.getElementById("kpi-active-sub").textContent = "Open: — · In Review: —";
+        document.getElementById("kpi-sar-sub").textContent = "Closed total: —";
+        return;
+      }
+      document.getElementById("kpi-tx").textContent = ov.transactions_evaluated.toLocaleString();
+      document.getElementById("kpi-tx-sub").textContent = `${ov.monitored_customers} monitored customers`;
+      document.getElementById("kpi-alerts").textContent = ov.alerts_generated.toLocaleString();
+      document.getElementById("kpi-alerts-sub").textContent = `Quarantined rows: ${ov.quarantined_count}`;
+      document.getElementById("kpi-active").textContent = ov.active_cases.toLocaleString();
+      document.getElementById("kpi-active-sub").textContent = `Open: ${ov.open_cases} · In Review: ${ov.in_review_cases}`;
+      document.getElementById("kpi-sar").textContent = ov.sar_escalations.toLocaleString();
+      document.getElementById("kpi-sar-sub").textContent = `Closed total: ${ov.closed_cases}`;
+    }
+
+    async function loadCases() {
+      const params = new URLSearchParams();
+      if (state.statusFilter) params.set("status", state.statusFilter);
+      const typ = document.getElementById("filter-typology").value;
+      const q = document.getElementById("filter-search").value.trim();
+      if (typ) params.set("typology", typ);
+      if (q) params.set("search", q);
+      const cases = await apiJson("/cases?" + params.toString());
+      state.cases = cases;
+      const tbody = document.getElementById("cases-tbody");
+      if (!cases.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No cases found. Click Run Pipeline to ingest the 5,000-row batch.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = cases.map(c => `
+        <tr class="clickable" data-case-id="${esc(c.case_id)}">
+          <td class="mono"><span class="sev-pill sev-${esc(c.severity)}">${esc(c.severity)}</span><div style="margin-top:4px;">${esc(c.case_id)}</div></td>
+          <td class="mono">${esc(c.customer_id)}</td>
+          <td>${c.typologies.map(t => `<span class="sev-pill sev-LOW" style="margin-right:4px;">${esc(t)}</span>`).join("")}</td>
+          <td class="mono">${c.alert_count}</td>
+          <td class="mono">${fmtMoney(c.flagged_volume)}</td>
+          <td>${esc(c.assignee || "Unassigned")}</td>
+          <td>${esc(labelTerm(c.disposition || c.status))}</td>
+          <td class="mono" style="font-size:12px;">${esc(String(c.last_alert_at || "").slice(0, 19))}</td>
+        </tr>
+      `).join("");
+      tbody.querySelectorAll("tr[data-case-id]").forEach(tr => {
+        tr.addEventListener("click", () => openDossier(tr.dataset.caseId));
+      });
+    }
+
+    async function openDossier(caseId) {
+      const d = await apiJson(`/cases/${encodeURIComponent(caseId)}`);
+      state.activeCase = d;
+      state.drawerTab = "triage";
+      state.txFilter = "ALL";
+      document.getElementById("drawer-title").textContent = `${d.case_id} · ${d.severity}`;
+      document.getElementById("drawer-sub").textContent = `Customer ${d.customer_id} · ${d.alerts.length} alert(s)`;
+      document.getElementById("tab-btn-evidence").textContent = `Rule Evidence (${d.alerts.length})`;
+      document.getElementById("tab-btn-txs").textContent = `Transactions (${d.transactions.length})`;
+      renderDrawerBody();
+      document.getElementById("case-drawer-backdrop").classList.remove("hidden");
+    }
+
+    function renderDrawerBody() {
+      const d = state.activeCase;
+      if (!d) return;
+      document.querySelectorAll("#drawer-tabs .pill").forEach(p => p.classList.toggle("active", p.dataset.tab === state.drawerTab));
+      const body = document.getElementById("drawer-body");
+
+      if (state.drawerTab === "triage") {
+        body.innerHTML = `
+          <h4 style="margin:0 0 8px;">Why this case was opened</h4>
+          ${d.alerts.map(a => `
+            <div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <strong>${esc(a.rule_id)}</strong>
+                <div class="mono" style="font-size:12px;color:var(--text-muted);">Trigger tx: ${esc(a.tx_id)} · Contributing: ${(a.evidence.contributing_tx_ids || []).length}</div>
+              </div>
+              <button class="btn btn-sm" data-jump-evidence="1">Inspect breach &nearr;</button>
+            </div>
+          `).join("")}
+          <h4 style="margin:16px 0 8px;">Analyst disposition</h4>
+          <div class="card">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+              <div>
+                <label style="font-size:12px;font-weight:600;">Case Status</label>
+                <select id="disp-status" class="select" style="width:100%;margin-top:4px;">
+                  <option value="OPEN" ${d.status === "OPEN" ? "selected" : ""}>Open</option>
+                  <option value="IN_REVIEW" ${d.status === "IN_REVIEW" ? "selected" : ""}>In Review</option>
+                  <option value="CLOSED" ${d.status === "CLOSED" ? "selected" : ""}>Closed</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:12px;font-weight:600;">Assignee</label>
+                <input id="disp-assignee" class="input" style="width:100%;margin-top:4px;" value="${esc(d.assignee || "")}" />
+              </div>
+            </div>
+            <div style="margin-bottom:10px;">
+              <label style="font-size:12px;font-weight:600;">Closing Disposition</label>
+              <select id="disp-code" class="select" style="width:100%;margin-top:4px;">
+                <option value="">Pending decision</option>
+                <option value="CLOSED_NO_ACTION" ${d.disposition === "CLOSED_NO_ACTION" ? "selected" : ""}>Closed — No Action</option>
+                <option value="SAR_ESCALATED" ${d.disposition === "SAR_ESCALATED" ? "selected" : ""}>Escalated — SAR Filing</option>
+                <option value="FALSE_POSITIVE" ${d.disposition === "FALSE_POSITIVE" ? "selected" : ""}>False Positive</option>
+              </select>
+            </div>
+            <div style="margin-bottom:10px;">
+              <label style="font-size:12px;font-weight:600;">Investigation Notes</label>
+              <textarea id="disp-notes" class="textarea" rows="3" style="width:100%;margin-top:4px;">${esc(d.notes || "")}</textarea>
+            </div>
+            <button class="btn btn-primary" id="btn-save-disposition">Save Disposition</button>
+          </div>`;
+        body.querySelectorAll("[data-jump-evidence]").forEach(b => b.addEventListener("click", () => { state.drawerTab = "evidence"; renderDrawerBody(); }));
+        document.getElementById("btn-save-disposition").addEventListener("click", async () => {
+          try {
+            const payload = {
+              status: document.getElementById("disp-status").value,
+              assignee: document.getElementById("disp-assignee").value.trim() || null,
+              disposition: document.getElementById("disp-code").value || null,
+              notes: document.getElementById("disp-notes").value
+            };
+            state.activeCase = await apiJson(`/cases/${encodeURIComponent(d.case_id)}`, { method: "PATCH", body: JSON.stringify(payload) });
+            showBanner(`Updated ${d.case_id} (${labelTerm(state.activeCase.status)}).`);
+            await Promise.all([loadOverview(), loadCases()]);
+            renderDrawerBody();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+      } else if (state.drawerTab === "evidence") {
+        body.innerHTML = d.alerts.map(a => `
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong class="mono">${esc(a.alert_id)}</strong>
+              <span class="sev-pill sev-${esc(a.severity)}">${esc(a.rule_id)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Triggering Transaction: <span class="mono">${esc(a.tx_id)}</span> · Snapshot Hash: <span class="mono">${esc(a.ruleset_hash.slice(0, 12))}</span></div>
+            <h5 style="margin:8px 0 4px;">Breached Thresholds</h5>
+            <div class="table-wrap" style="margin-bottom:10px;">
+              <table>
+                <thead><tr><th>Signal / Field</th><th>Rule Threshold</th><th>Observed Value</th></tr></thead>
+                <tbody>
+                  ${(a.evidence.condition_results || []).map(cr => `
+                    <tr>
+                      <td class="mono">${esc(cr.field)}</td>
+                      <td>${esc(OP_LABELS[cr.op] || cr.op)} <span class="mono">${esc(Array.isArray(cr.value) ? cr.value.map(labelTerm).join(", ") : cr.value)}</span></td>
+                      <td class="mono"><span class="sev-pill ${cr.passed ? "sev-PASS" : "sev-CRITICAL"}">${esc(cr.actual)}</span></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+            <h5 style="margin:8px 0 4px;">Contributing Transactions</h5>
+            <div class="table-wrap" style="margin-bottom:8px;">
+              <table>
+                <thead><tr><th>Tx ID / Role</th><th>Timestamp</th><th>Type &amp; Direction</th><th>Country</th><th>Amount</th></tr></thead>
+                <tbody>
+                  ${(a.contributing_transactions || []).map(tx => `
+                    <tr>
+                      <td class="mono">${esc(tx.tx_id)} <span class="sev-pill sev-LOW">${tx.tx_id === a.tx_id ? "Trigger" : "Window"}</span></td>
+                      <td class="mono" style="font-size:12px;">${esc(tx.timestamp)}</td>
+                      <td>${esc(labelTerm(tx.tx_type))} · ${esc(labelTerm(tx.direction))}</td>
+                      <td>${esc(labelTerm(tx.country))}</td>
+                      <td class="mono">${fmtMoney(tx.amount)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <button class="btn btn-sm" data-isolate-rule="${esc(a.rule_id)}">Isolate in customer ledger &nearr;</button>
+              <details><summary style="cursor:pointer;font-size:12px;color:var(--text-muted);">Raw evidence_json</summary><pre class="mono" style="font-size:11px;white-space:pre-wrap;">${esc(JSON.stringify(a.evidence, null, 2))}</pre></details>
+            </div>
+          </div>
+        `).join("");
+        body.querySelectorAll("[data-isolate-rule]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            state.txFilter = btn.dataset.isolateRule;
+            state.drawerTab = "txs";
+            renderDrawerBody();
+          });
+        });
+      } else {
+        const flaggedMap = {};
+        d.alerts.forEach(a => {
+          (a.evidence.contributing_tx_ids || []).forEach(id => { flaggedMap[id] = a.rule_id; });
+        });
+        const txs = d.transactions.filter(tx => {
+          if (state.txFilter === "ALL") return true;
+          if (state.txFilter === "FLAGGED") return Boolean(flaggedMap[tx.tx_id]);
+          return flaggedMap[tx.tx_id] === state.txFilter;
+        });
+        body.innerHTML = `
+          <div class="pill-group" style="margin-bottom:10px;">
+            <button class="pill ${state.txFilter === "ALL" ? "active" : ""}" data-txf="ALL">All</button>
+            <button class="pill ${state.txFilter === "FLAGGED" ? "active" : ""}" data-txf="FLAGGED">Flagged</button>
+            ${[...new Set(d.alerts.map(a => a.rule_id))].map(r => `<button class="pill ${state.txFilter === r ? "active" : ""}" data-txf="${esc(r)}">${esc(r)}</button>`).join("")}
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Tx ID</th><th>Timestamp</th><th>Type &amp; Direction</th><th>Country</th><th>Amount</th><th>Connected Rule</th></tr></thead>
+              <tbody>
+                ${txs.map(tx => `
+                  <tr>
+                    <td class="mono">${esc(tx.tx_id)}</td>
+                    <td class="mono" style="font-size:12px;">${esc(tx.timestamp)}</td>
+                    <td>${esc(labelTerm(tx.tx_type))} · ${esc(labelTerm(tx.direction))}</td>
+                    <td>${esc(labelTerm(tx.country))}</td>
+                    <td class="mono">${fmtMoney(tx.amount)}</td>
+                    <td class="mono">${esc(flaggedMap[tx.tx_id] || "—")}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>`;
+        body.querySelectorAll("[data-txf]").forEach(p => p.addEventListener("click", () => { state.txFilter = p.dataset.txf; renderDrawerBody(); }));
+      }
+    }
+
+    async function loadRules() {
+      const [rulesData, schema] = await Promise.all([apiJson("/rules"), apiJson("/api/rules/schema")]);
+      state.rulesData = rulesData;
+      state.rulesSchema = schema;
+      const activeCount = rulesData.ruleset.filter(r => r.enabled !== false).length;
+      document.getElementById("rules-subtitle").textContent = `Active ruleset ${rulesData.version} · SHA-256 ${rulesData.ruleset_hash.slice(0, 12)} · ${activeCount} active rules`;
+      document.getElementById("yaml-audit-text").value = rulesData.rules_yaml;
+      document.getElementById("rules-tbody").innerHTML = rulesData.ruleset.map(r => `
+        <tr>
+          <td><strong>${esc(r.name)}</strong><div class="mono" style="font-size:12px;color:var(--text-muted);">${esc(r.id)}</div></td>
+          <td>${esc(r.typology)}</td>
+          <td><span class="sev-pill sev-${esc(r.severity)}">${esc(r.severity)}</span></td>
+          <td class="mono" style="font-size:12px;"><div><strong>${esc(r.logic)}</strong></div>${(r.conditions || []).map(c => `${esc(c.field)} ${esc(OP_LABELS[c.op] || c.op)} ${esc(JSON.stringify(c.value))}`).join("<br/>")}</td>
+          <td><button class="btn btn-sm" data-toggle-rule="${esc(r.id)}">${r.enabled === false ? "Disabled" : "Enabled"}</button></td>
+        </tr>
+      `).join("");
+      document.querySelectorAll("[data-toggle-rule]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await apiJson(`/api/rules/${encodeURIComponent(btn.dataset.toggleRule)}/toggle`, { method: "PATCH" });
+          await Promise.all([loadRules(), loadOverview()]);
+        });
+      });
+    }
+
+    function renderValueControl(row, field, op) {
+      const fdef = state.rulesSchema.field_definitions[field];
+      const slot = row.querySelector(".rb-val-slot");
+      if (op === "in" || op === "not_in") {
+        const opts = (fdef.options || []).map(o => `<option value="${esc(o)}">${esc((fdef.value_labels && fdef.value_labels[o]) || o)}</option>`).join("");
+        slot.innerHTML = `<select multiple class="select rb-val" style="width:100%;min-height:74px;">${opts}</select>`;
+      } else if (fdef.type === "enum") {
+        const opts = (fdef.options || []).map(o => `<option value="${esc(o)}">${esc((fdef.value_labels && fdef.value_labels[o]) || o)}</option>`).join("");
+        slot.innerHTML = `<select class="select rb-val" style="width:100%;">${opts}</select>`;
+      } else {
+        slot.innerHTML = `<input type="number" class="input rb-val" style="width:100%;" min="${fdef.min ?? 0}" step="${fdef.step ?? 1}" value="${fdef.min ?? 1000}" />`;
+      }
+    }
+
+    function syncFieldAndOp(row) {
+      const field = row.querySelector(".rb-field").value;
+      const fdef = state.rulesSchema.field_definitions[field];
+      const opSel = row.querySelector(".rb-op");
+      opSel.innerHTML = fdef.operators.map(op => `<option value="${esc(op)}">${esc(OP_LABELS[op] || op)}</option>`).join("");
+      renderValueControl(row, field, opSel.value);
+    }
+
+    function addConditionRow() {
+      const row = document.createElement("div");
+      row.className = "cond-row";
+      const fieldOpts = state.rulesSchema.fields.map(f => `<option value="${esc(f)}">${esc(state.rulesSchema.field_definitions[f].label)}</option>`).join("");
+      row.innerHTML = `
+        <select class="select rb-field">${fieldOpts}</select>
+        <select class="select rb-op"></select>
+        <div class="rb-val-slot"></div>
+        <button type="button" class="btn btn-sm rb-del">&times;</button>
+      `;
+      row.querySelector(".rb-field").addEventListener("change", () => syncFieldAndOp(row));
+      row.querySelector(".rb-op").addEventListener("change", () => renderValueControl(row, row.querySelector(".rb-field").value, row.querySelector(".rb-op").value));
+      row.querySelector(".rb-del").addEventListener("click", () => row.remove());
+      document.getElementById("rb-conditions").appendChild(row);
+      syncFieldAndOp(row);
+    }
+
+    async function openRuleBuilder() {
+      if (!state.rulesSchema) await loadRules();
+      const s = state.rulesSchema;
+      document.getElementById("rb-typology").innerHTML = s.typologies.map(t => `<option value="${esc(t)}">${esc(s.topology_profiles[t].label)}</option>`).join("");
+      document.getElementById("rb-severity").innerHTML = s.severities.map(sv => `<option value="${esc(sv)}">${esc(sv)}</option>`).join("");
+      document.getElementById("rb-conditions").innerHTML = "";
+      document.getElementById("rb-error").classList.add("hidden");
+      applyTypologyProfile();
+      addConditionRow();
+      document.getElementById("rule-modal-backdrop").classList.remove("hidden");
+    }
+
+    function applyTypologyProfile() {
+      const t = document.getElementById("rb-typology").value;
+      const p = state.rulesSchema.topology_profiles[t];
+      document.getElementById("rb-name").value = p.example_name;
+      document.getElementById("rb-severity").value = p.default_severity;
+      document.getElementById("rb-logic").value = p.default_logic;
+      document.getElementById("rb-profile-box").innerHTML = `
+        <div><strong>Typical Logic:</strong> ${esc(p.typical_logic)}</div>
+        <div><strong>Illustrative Threshold:</strong> ${esc(p.illustrative_threshold)} · <strong>Window:</strong> ${esc(p.window)}</div>
+        <div><strong>Key Caveat:</strong> ${esc(p.key_caveat)}</div>
+      `;
+    }
+
+    async function loadQuarantine() {
+      const rows = await apiJson("/quarantine");
+      document.getElementById("quarantine-title").textContent = `Quarantined Malformed Rows (${rows.length})`;
+      document.getElementById("quarantine-tbody").innerHTML = rows.length ? rows.map(r => `
+        <tr>
+          <td class="mono">${esc(r.tx_id || "—")}</td>
+          <td style="color:var(--red);font-weight:600;">${esc(r.error_reason)}</td>
+          <td class="mono" style="font-size:11px;max-width:360px;word-break:break-all;">${esc(r.raw_payload)}</td>
+          <td class="mono" style="font-size:12px;">${esc(r.quarantined_at)}</td>
+        </tr>
+      `).join("") : `<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:20px;">No quarantined rows recorded.</td></tr>`;
+    }
+
+    function renderPipeline() {
+      const ov = state.overview || {};
+      const stages = [
+        { title: "Stage 01: Ingest, Normalize & Quarantine", count: ov.has_run ? `${ov.transactions_evaluated} valid / ${ov.quarantined_count} quarantined` : "—", inC: "Raw JSON array", outC: "UTC (+00:00) rows + quarantine", mech: "Normalizes casing, converts offsets to UTC, and isolates naive timestamps or invalid amounts." },
+        { title: "Stage 02: Rolling Window Aggregates", count: ov.has_run ? "5-day [T - 5d, T]" : "—", inC: "Customer UTC ledger", outC: "count, sum, ratio metrics", mech: "Queries indexed (customer_id, timestamp) inclusive bounds while excluding $10,000 CTR deposits." },
+        { title: "Stage 03: YAML Rule Evaluation", count: ov.has_run ? `${ov.alerts_generated} alerts` : "—", inC: "Transaction + metrics", outC: "alerts.evidence_json", mech: "Evaluates every condition without short-circuiting and stamps ruleset_hash on every alert." },
+        { title: "Stage 04: Alert & Case Routing", count: ov.has_run ? `${ov.active_cases} active cases` : "—", inC: "Triggered alerts", outC: "Severity-ranked cases", mech: "Groups alerts by customer_id into OPEN or IN_REVIEW cases without reopening CLOSED cases." }
+      ];
+      document.getElementById("pipeline-stages").innerHTML = stages.map((s, i) => `
+        <button class="stage-node ${state.pipelineStage === i ? "active" : ""}" data-stage="${i}">
+          <div style="font-weight:700;font-size:13px;">${esc(s.title)}</div>
+          <div class="mono" style="font-size:12px;margin-top:6px;opacity:0.85;">${esc(s.count)}</div>
+        </button>
+        ${i < 3 ? '<div class="stage-arrow">&rarr;</div>' : ""}
+      `).join("");
+      const cur = stages[state.pipelineStage];
+      document.getElementById("pipeline-focus").innerHTML = `
+        <h3 style="margin:0 0 10px;">${esc(cur.title)}</h3>
+        <div class="two-col">
+          <div>
+            <div><strong>Input Contract:</strong> ${esc(cur.inC)}</div>
+            <div style="margin-top:6px;"><strong>Output Artifact:</strong> ${esc(cur.outC)}</div>
+          </div>
+          <div><strong>Operational Mechanics:</strong> ${esc(cur.mech)}</div>
+        </div>
+      `;
+      document.querySelectorAll("[data-stage]").forEach(b => b.addEventListener("click", () => { state.pipelineStage = Number(b.dataset.stage); renderPipeline(); }));
+    }
+
+    function renderTourStep() {
+      const step = TOUR_STEPS[state.tourIndex];
+      document.querySelectorAll(".tour-highlight").forEach(el => el.classList.remove("tour-highlight"));
+      switchView(step.view);
+      setTimeout(() => {
+        const target = document.querySelector(step.target);
+        if (target) target.classList.add("tour-highlight");
+      }, 60);
+      document.getElementById("tour-step-num").textContent = `Step ${state.tourIndex + 1} / ${TOUR_STEPS.length}`;
+      document.getElementById("tour-title").textContent = step.title;
+      document.getElementById("tour-solves").textContent = step.solves;
+      document.getElementById("tour-guarantee").textContent = step.guarantee;
+      document.getElementById("tour-popover").classList.remove("hidden");
+    }
+
+    // Event bindings
+    document.querySelectorAll(".nav-btn").forEach(b => b.addEventListener("click", () => switchView(b.dataset.view)));
+    document.querySelectorAll("#case-status-pills .pill").forEach(p => p.addEventListener("click", () => {
+      state.statusFilter = p.dataset.status;
+      document.querySelectorAll("#case-status-pills .pill").forEach(x => x.classList.toggle("active", x === p));
+      loadCases();
+    }));
+    document.getElementById("filter-typology").addEventListener("change", loadCases);
+    document.getElementById("filter-search").addEventListener("input", loadCases);
+
+    document.getElementById("btn-run-pipeline").addEventListener("click", async () => {
+      const res = await apiJson("/ingest/synthetic", { method: "POST" });
+      showBanner(`Evaluated ${res.ingest.total_rows} rows: ${res.ingest.alerts_created} alerts across ${res.ingest.cases_opened} cases.`);
+      await Promise.all([loadOverview(), loadCases()]);
+    });
+    document.getElementById("btn-reset-db").addEventListener("click", async () => {
+      await apiJson("/api/reset", { method: "POST" });
+      showBanner("Runtime database cleared. Click Run Pipeline to re-evaluate.");
+      await Promise.all([loadOverview(), loadCases()]);
+    });
+
+    document.getElementById("btn-close-drawer").addEventListener("click", () => document.getElementById("case-drawer-backdrop").classList.add("hidden"));
+    document.querySelectorAll("#drawer-tabs .pill").forEach(p => p.addEventListener("click", () => { state.drawerTab = p.dataset.tab; renderDrawerBody(); }));
+
+    document.querySelectorAll("#rules-subtabs .pill").forEach(p => p.addEventListener("click", () => {
+      document.querySelectorAll("#rules-subtabs .pill").forEach(x => x.classList.toggle("active", x === p));
+      const isCatalog = p.dataset.subtab === "catalog";
+      document.getElementById("rules-catalog-panel").classList.toggle("hidden", !isCatalog);
+      document.getElementById("rules-yaml-panel").classList.toggle("hidden", isCatalog);
+    }));
+
+    document.getElementById("btn-open-rule-builder").addEventListener("click", openRuleBuilder);
+    document.getElementById("rb-typology").addEventListener("change", applyTypologyProfile);
+    document.getElementById("btn-add-cond").addEventListener("click", addConditionRow);
+    document.getElementById("btn-close-rule-modal").addEventListener("click", () => document.getElementById("rule-modal-backdrop").classList.add("hidden"));
+    document.getElementById("btn-cancel-rule").addEventListener("click", () => document.getElementById("rule-modal-backdrop").classList.add("hidden"));
+    document.getElementById("btn-review-rule").addEventListener("click", () => {
+      const conds = [...document.querySelectorAll("#rb-conditions .cond-row")].map(row => {
+        const field = row.querySelector(".rb-field").value;
+        const op = row.querySelector(".rb-op").value;
+        const valEl = row.querySelector(".rb-val");
+        let value;
+        if (op === "in" || op === "not_in") {
+          value = [...valEl.selectedOptions].map(o => o.value);
+        } else if (state.rulesSchema.field_definitions[field].type === "number") {
+          value = Number(valEl.value);
+        } else {
+          value = valEl.value;
+        }
+        return { field, op, value };
+      });
+      state.pendingRulePayload = {
+        name: document.getElementById("rb-name").value.trim(),
+        typology: document.getElementById("rb-typology").value,
+        severity: document.getElementById("rb-severity").value,
+        logic: document.getElementById("rb-logic").value,
+        conditions: conds
+      };
+      document.getElementById("confirm-modal-backdrop").classList.remove("hidden");
+    });
+    document.getElementById("btn-confirm-cancel").addEventListener("click", () => document.getElementById("confirm-modal-backdrop").classList.add("hidden"));
+    document.getElementById("btn-confirm-save").addEventListener("click", async () => {
+      try {
+        await apiJson("/api/rules", { method: "POST", body: JSON.stringify(state.pendingRulePayload) });
+        document.getElementById("confirm-modal-backdrop").classList.add("hidden");
+        document.getElementById("rule-modal-backdrop").classList.add("hidden");
+        showBanner("Saved new immutable rule and updated ruleset_hash.");
+        await Promise.all([loadRules(), loadOverview()]);
+      } catch (err) {
+        document.getElementById("confirm-modal-backdrop").classList.add("hidden");
+        const errEl = document.getElementById("rb-error");
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      }
+    });
+
+    const samplePayload = [
+      { tx_id: "TX_DEMO_VALID_1", customer_id: "CUST_DEMO_1", timestamp: "2026-12-14T10:00:00Z", tx_type: "wire", direction: "outbound", channel: "online", country: "IR", amount: 3200.0 },
+      { tx_id: "TX_DEMO_BAD_1", customer_id: "CUST_DEMO_1", timestamp: "2026-12-14T10:05:00", tx_type: "wire", direction: "outbound", channel: "online", country: "US", amount: 500.0 }
+    ];
+    document.getElementById("ingest-json-input").value = JSON.stringify(samplePayload, null, 2);
+    async function sendManualIngest() {
+      try {
+        const rows = JSON.parse(document.getElementById("ingest-json-input").value);
+        const res = await apiJson("/ingest", { method: "POST", body: JSON.stringify(rows) });
+        document.getElementById("ingest-response-box").textContent = JSON.stringify(res, null, 2);
+        await Promise.all([loadOverview(), loadCases(), loadQuarantine()]);
+      } catch (err) {
+        document.getElementById("ingest-response-box").textContent = "Error: " + err.message;
+      }
+    }
+    document.getElementById("btn-send-payload").addEventListener("click", sendManualIngest);
+    document.getElementById("btn-replay-batch").addEventListener("click", sendManualIngest);
+
+    document.getElementById("btn-demo-tour").addEventListener("click", () => { state.tourIndex = 0; renderTourStep(); });
+    document.getElementById("btn-tour-close").addEventListener("click", () => {
+      document.getElementById("tour-popover").classList.add("hidden");
+      document.querySelectorAll(".tour-highlight").forEach(el => el.classList.remove("tour-highlight"));
+    });
+    document.getElementById("btn-tour-prev").addEventListener("click", () => { state.tourIndex = Math.max(0, state.tourIndex - 1); renderTourStep(); });
+    document.getElementById("btn-tour-next").addEventListener("click", () => {
+      if (state.tourIndex >= TOUR_STEPS.length - 1) {
+        document.getElementById("btn-tour-close").click();
+      } else {
+        state.tourIndex += 1;
+        renderTourStep();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        document.getElementById("case-drawer-backdrop").classList.add("hidden");
+        document.getElementById("rule-modal-backdrop").classList.add("hidden");
+        document.getElementById("confirm-modal-backdrop").classList.add("hidden");
+      }
+    });
+
+    (async () => {
+      await Promise.all([loadOverview(), loadCases()]);
+    })();
+  </script>
+</body>
+</html>
