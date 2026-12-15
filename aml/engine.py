@@ -418,3 +418,14 @@ class AMLEngine:
         """Close the underlying SQLite connection safely under the engine lock."""
         with self.lock:
             self.conn.close()
+
+    def reload_rules(self, rules_path: str | Path | None = None) -> None:
+        """Reload and re-hash the YAML ruleset from disk under the engine lock.
+
+        Updates self.rules_path, self.ruleset, and self.ruleset_hash atomically.
+        """
+        with self.lock:
+            if rules_path is not None:
+                self.rules_path = Path(rules_path)
+            if self.rules_path is not None:
+                self.ruleset, self.ruleset_hash = load_ruleset(self.rules_path)
