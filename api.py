@@ -263,13 +263,13 @@ def _validate_new_rule_payload(payload: dict[str, Any], existing_ids: set[str]) 
         raise ValueError("Rule requires at least one condition")
     cleaned_conditions = [_validate_rule_condition(cond) for cond in conditions]
 
-    # 4. Assemble the immutable v1 rule dictionary.
+    # 4. Assemble the immutable v1 rule dictionary, defaulting enabled to False so new rules are reviewed before activation.
     return {
         "id": rule_id,
         "name": name,
         "typology": typology,
         "severity": severity,
-        "enabled": bool(payload.get("enabled", True)),
+        "enabled": bool(payload.get("enabled", False)),
         "rule_version": 1,
         "logic": logic,
         "conditions": cleaned_conditions,
