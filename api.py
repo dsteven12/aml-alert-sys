@@ -481,6 +481,68 @@ def create_app(
         summary = engine.ingest(batch)
         return {"ingest": summary, "overview": _compute_overview(engine)}
 
+    @app.get("/ingest/runs")
+    def list_ingest_runs() -> list[dict[str, Any]]:
+        with engine.lock:
+            rows = engine.conn.execute(
+                "SELECT * FROM ingest_runs ORDER BY run_id DESC LIMIT 25"
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    @app.get("/transactions")
+    def list_transactions_route(
+        filter_mode: str = Query(default="all", alias="filter"),
+        search: str | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        if filter_mode not in ("all", "in_case", "no_alerts"):
+            raise ValueError(f"Invalid transaction filter: {filter_mode!r}")
+
+        where_sql = ""
+        params: list[Any] = []
+        if search and search.strip():
+            q = f"%{search.strip().lower()}%"
+            where_sql = "WHERE (LOWER(t.tx_id) LIKE ? OR LOWER(t.customer_id) LIKE ?)"
+            params.extend([q, q])
+
+        having_sql = ""
+        if filter_mode == "in_case":
+            having_sql = "HAVING COUNT(a.case_id) > 0"
+        elif filter_mode == "no_alerts":
+            having_sql = "HAVING COUNT(a.alert_id) = 0"
+
+        grouped_sql = f"""
+            SELECT
+                t.tx_id, t.customer_id, t.timestamp, t.tx_type, t.direction,
+                t.channel, t.country, t.amount,
+                MAX(a.case_id) AS case_id,
+                COUNT(a.alert_id) AS alert_count,
+                GROUP_CONCAT(DISTINCT a.rule_id) AS rule_ids_csv
+            FROM transactions t
+            LEFT JOIN alerts a ON a.tx_id = t.tx_id
+            {where_sql}
+            GROUP BY t.tx_id
+            {having_sql}
+        """
+
+        with engine.lock:
+            total = engine.conn.execute(
+                f"SELECT COUNT(*) FROM ({grouped_sql})", params
+            ).fetchone()[0]
+            rows = engine.conn.execute(
+                f"{grouped_sql} ORDER BY t.timestamp DESC, t.tx_id ASC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+
+        items = []
+        for row in rows:
+            item = dict(row)
+            csv_ids = item.pop("rule_ids_csv", None)
+            item["rule_ids"] = csv_ids.split(",") if csv_ids else []
+            items.append(item)
+        return {"total": total, "limit": limit, "offset": offset, "items": items}
+
     @app.post("/api/reset")
     def reset_runtime_db() -> dict[str, Any]:
         with engine.lock:

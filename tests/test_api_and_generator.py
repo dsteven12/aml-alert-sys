@@ -413,3 +413,80 @@ def test_api_rejects_reopening_closed_case_with_400(client) -> None:
 
     html = test_client.get("/").text
     assert "cannot be reopened" in html
+
+
+def test_api_transactions_filters_in_case_and_no_alerts_with_pagination(client) -> None:
+    """Verify GET /transactions filters all, in_case, no_alerts, and search with pagination."""
+    test_client, _ = client
+    test_client.post(
+        "/ingest",
+        json=[
+            {
+                "tx_id": "TX_LEDGER_ALERT",
+                "customer_id": "CUST_LEDGER_1",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 3000.0,
+            },
+            {
+                "tx_id": "TX_LEDGER_CLEAN",
+                "customer_id": "CUST_LEDGER_2",
+                "timestamp": "2026-12-14T10:05:00Z",
+                "tx_type": "ach",
+                "direction": "inbound",
+                "channel": "online",
+                "country": "US",
+                "amount": 250.0,
+            },
+        ],
+    )
+
+    all_res = test_client.get("/transactions", params={"filter": "all"})
+    assert all_res.status_code == 200
+    assert all_res.json()["total"] == 2
+
+    in_case = test_client.get("/transactions", params={"filter": "in_case"}).json()
+    assert in_case["total"] == 1
+    assert in_case["items"][0]["tx_id"] == "TX_LEDGER_ALERT"
+    assert in_case["items"][0]["case_id"] is not None
+
+    no_alerts = test_client.get("/transactions", params={"filter": "no_alerts"}).json()
+    assert no_alerts["total"] == 1
+    assert no_alerts["items"][0]["tx_id"] == "TX_LEDGER_CLEAN"
+    assert no_alerts["items"][0]["alert_count"] == 0
+
+    searched = test_client.get("/transactions", params={"search": "TX_LEDGER_CLEAN"}).json()
+    assert searched["total"] == 1
+    assert searched["items"][0]["tx_id"] == "TX_LEDGER_CLEAN"
+
+
+def test_api_ingest_runs_tracks_duplicates_skipped_and_ui_has_ledger(client) -> None:
+    """Verify GET /ingest/runs reports duplicates_skipped and UI includes transaction ledger."""
+    test_client, _ = client
+    row = {
+        "tx_id": "TX_RUN_LOG_1",
+        "customer_id": "CUST_RUN_LOG",
+        "timestamp": "2026-12-14T10:00:00Z",
+        "tx_type": "ach",
+        "direction": "inbound",
+        "channel": "online",
+        "country": "US",
+        "amount": 100.0,
+    }
+    test_client.post("/ingest", json=[row])
+    test_client.post("/ingest", json=[row])
+
+    runs_res = test_client.get("/ingest/runs")
+    assert runs_res.status_code == 200
+    runs = runs_res.json()
+    assert len(runs) == 2
+    assert runs[0]["duplicates_skipped"] == 1
+    assert runs[1]["inserted"] == 1
+
+    html = test_client.get("/").text
+    assert "btn-kpi-transactions" in html
+    assert "view-transactions" in html
+    assert "ingest-runs-tbody" in html
