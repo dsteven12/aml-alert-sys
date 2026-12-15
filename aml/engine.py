@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import threading
 from typing import Any
+import uuid
 
 from aml.db import (
     create_schema,
@@ -19,6 +20,17 @@ from aml.db import (
 )
 from aml.normalize import normalize_transaction
 from aml.ruleset import evaluate_rule, load_ruleset, normalize_value
+
+SEVERITY_RANK = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+VALID_CASE_STATUSES = ("OPEN", "IN_REVIEW", "CLOSED")
+VALID_DISPOSITIONS = ("CLOSED_NO_ACTION", "SAR_ESCALATED", "FALSE_POSITIVE")
+
+
+class CaseNotFound(ValueError):
+    """Signal that a requested case_id does not exist in the cases table.
+
+    Subclasses ValueError so engine callers can catch ValueError while REST routes map CaseNotFound to HTTP 404.
+    """
 
 
 def _utc_now_iso() -> str:
@@ -55,6 +67,7 @@ class AMLEngine:
             duplicates_skipped = 0
             quarantined = 0
             alerts_created = 0
+            cases_opened = 0
             now_iso = _utc_now_iso()
 
             # 1. Normalize each row and route invalid payloads to quarantine without stopping the batch.
@@ -69,9 +82,11 @@ class AMLEngine:
                 # 2. Insert valid normalized rows idempotently so batch replays do not duplicate transactions.
                 if insert_transaction(self.conn, normalized):
                     inserted += 1
-                    # 3. Evaluate enabled rules for newly inserted rows and persist audit-proof alerts.
+                    # 3. Evaluate enabled rules for newly inserted rows and route alerts into customer cases.
                     if self.ruleset is not None:
-                        alerts_created += self._evaluate_transaction(normalized, now_iso)
+                        created_count, opened_count = self._evaluate_transaction(normalized, now_iso)
+                        alerts_created += created_count
+                        cases_opened += opened_count
                 else:
                     duplicates_skipped += 1
 
@@ -83,7 +98,7 @@ class AMLEngine:
                 duplicates_skipped=duplicates_skipped,
                 quarantined=quarantined,
                 alerts_created=alerts_created,
-                cases_opened=0,
+                cases_opened=cases_opened,
                 created_at=now_iso,
             )
             self.conn.commit()
@@ -94,13 +109,13 @@ class AMLEngine:
                 "duplicates_skipped": duplicates_skipped,
                 "quarantined": quarantined,
                 "alerts_created": alerts_created,
-                "cases_opened": 0,
+                "cases_opened": cases_opened,
             }
 
-    def _evaluate_transaction(self, tx: dict[str, Any], now_iso: str) -> int:
+    def _evaluate_transaction(self, tx: dict[str, Any], now_iso: str) -> tuple[int, int]:
         """Compute rolling aggregates and evaluate every enabled rule for one inserted transaction.
 
-        Captures full condition results and contributing transaction IDs inside alerts.evidence_json.
+        Captures full condition results in alerts.evidence_json and routes each new alert to a customer case.
         """
         assert self.ruleset is not None and self.ruleset_hash is not None
         aggregates = self.ruleset.get("aggregates", {})
@@ -116,6 +131,7 @@ class AMLEngine:
         # 2. Evaluate every enabled rule without short-circuiting so evidence records full pass/fail proof.
         context = {**tx, **evaluated_metrics}
         created = 0
+        opened = 0
         for rule in self.ruleset.get("rules", []):
             # Skip disabled rules so analysts can toggle rules off in YAML without deleting them.
             if not rule.get("enabled", True):
@@ -124,7 +140,7 @@ class AMLEngine:
             if not fired:
                 continue
 
-            # 3. Build and store an idempotent, audit-proof alert record for the triggered rule.
+            # 3. Build and store an idempotent alert, then attach it to an active or new customer case.
             contributing_ids = self._collect_contributing_ids(rule, agg_contributing, tx["tx_id"])
             alert_record = self._build_alert_record(
                 rule=rule,
@@ -137,7 +153,49 @@ class AMLEngine:
             )
             if insert_alert(self.conn, alert_record):
                 created += 1
-        return created
+                case_id, is_new_case = self._route_alert_to_case(
+                    tx["customer_id"], rule["severity"], now_iso
+                )
+                self.conn.execute(
+                    "UPDATE alerts SET case_id = ? WHERE alert_id = ?",
+                    (case_id, alert_record["alert_id"]),
+                )
+                if is_new_case:
+                    opened += 1
+        return created, opened
+
+    def _route_alert_to_case(self, customer_id: str, severity: str, now_iso: str) -> tuple[str, bool]:
+        """Attach an alert to an active customer case or open a fresh case without reopening CLOSED ones.
+
+        Escalates the existing case severity when the new alert ranks higher in SEVERITY_RANK.
+        """
+        # Filter strictly to OPEN/IN_REVIEW so CLOSED cases are never automatically reopened by new alerts.
+        existing = self.conn.execute(
+            """SELECT case_id, severity FROM cases
+               WHERE customer_id = ? AND status IN ('OPEN', 'IN_REVIEW')
+               ORDER BY created_at DESC LIMIT 1""",
+            (customer_id,),
+        ).fetchone()
+        if existing is not None:
+            new_severity = (
+                severity
+                if SEVERITY_RANK[severity] > SEVERITY_RANK[existing["severity"]]
+                else existing["severity"]
+            )
+            self.conn.execute(
+                "UPDATE cases SET severity = ?, updated_at = ? WHERE case_id = ?",
+                (new_severity, now_iso, existing["case_id"]),
+            )
+            return existing["case_id"], False
+
+        case_id = f"CASE_{uuid.uuid4().hex[:10].upper()}"
+        self.conn.execute(
+            """INSERT INTO cases
+               (case_id, customer_id, status, severity, assignee, disposition, notes, created_at, updated_at)
+               VALUES (?, ?, 'OPEN', ?, NULL, NULL, NULL, ?, ?)""",
+            (case_id, customer_id, severity, now_iso, now_iso),
+        )
+        return case_id, True
 
     @staticmethod
     def _collect_contributing_ids(
@@ -249,6 +307,112 @@ class AMLEngine:
             # Return 0.0 when total window volume is zero so ratio aggregates never raise ZeroDivisionError.
             ratio_value = matching_sum / total_amount if total_amount > 0 else 0.0
             return ratio_value, contributing_ids
+
+    def list_cases(self, status: str | None = None, severity: str | None = None) -> list[dict[str, Any]]:
+        """List investigation cases ranked by severity (CRITICAL first) and creation time.
+
+        Supports optional status and severity filters and includes per-case alert_count.
+        """
+        with self.lock:
+            clauses: list[str] = []
+            params: list[Any] = []
+            if status is not None:
+                clauses.append("c.status = ?")
+                params.append(status.upper())
+            if severity is not None:
+                clauses.append("c.severity = ?")
+                params.append(severity.upper())
+
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            sql = f"""
+                SELECT c.*, COUNT(a.alert_id) AS alert_count
+                FROM cases c
+                LEFT JOIN alerts a ON a.case_id = c.case_id
+                {where_sql}
+                GROUP BY c.case_id
+                ORDER BY
+                    CASE c.severity
+                        WHEN 'CRITICAL' THEN 4
+                        WHEN 'HIGH' THEN 3
+                        WHEN 'MEDIUM' THEN 2
+                        ELSE 1
+                    END DESC,
+                    c.created_at DESC
+            """
+            return [dict(row) for row in self.conn.execute(sql, params).fetchall()]
+
+    def get_case(self, case_id: str) -> dict[str, Any]:
+        """Load one case dossier with its linked alerts, parsed evidence, and customer transactions.
+
+        Raises CaseNotFound if case_id does not exist in the cases table.
+        """
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
+            if row is None:
+                raise CaseNotFound(f"Case not found: {case_id}")
+            case_dict = dict(row)
+
+            alert_rows = self.conn.execute(
+                "SELECT * FROM alerts WHERE case_id = ? ORDER BY created_at DESC",
+                (case_id,),
+            ).fetchall()
+            alerts: list[dict[str, Any]] = []
+            for alert_row in alert_rows:
+                alert_dict = dict(alert_row)
+                alert_dict["evidence"] = json.loads(alert_dict["evidence_json"])
+                alerts.append(alert_dict)
+
+            tx_rows = self.conn.execute(
+                "SELECT * FROM transactions WHERE customer_id = ? ORDER BY timestamp DESC",
+                (case_dict["customer_id"],),
+            ).fetchall()
+            case_dict["alerts"] = alerts
+            case_dict["transactions"] = [dict(tx_row) for tx_row in tx_rows]
+            return case_dict
+
+    def update_case(
+        self,
+        case_id: str,
+        status: str | None = None,
+        assignee: str | None = None,
+        disposition: str | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """Update case workflow status, assignee, disposition, or analyst notes.
+
+        Requires a valid disposition when closing a case and raises CaseNotFound if case_id is missing.
+        """
+        with self.lock:
+            # 1. Verify the target case exists before validating workflow transitions.
+            existing = self.conn.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
+            if existing is None:
+                raise CaseNotFound(f"Case not found: {case_id}")
+
+            next_status = status.upper() if status is not None else existing["status"]
+            if next_status not in VALID_CASE_STATUSES:
+                raise ValueError(f"Invalid case status: {next_status!r}")
+
+            next_disposition = disposition.upper() if disposition is not None else existing["disposition"]
+            if next_disposition is not None and next_disposition not in VALID_DISPOSITIONS:
+                raise ValueError(f"Invalid disposition: {next_disposition!r}")
+
+            # 2. Enforce audit completeness: closing a case always requires an approved disposition.
+            if next_status == "CLOSED" and next_disposition not in VALID_DISPOSITIONS:
+                raise ValueError("Closing a case requires a valid disposition")
+
+            next_assignee = assignee if assignee is not None else existing["assignee"]
+            next_notes = notes if notes is not None else existing["notes"]
+            now_iso = _utc_now_iso()
+
+            # 3. Persist validated changes and return the refreshed case dossier.
+            self.conn.execute(
+                """UPDATE cases
+                   SET status = ?, assignee = ?, disposition = ?, notes = ?, updated_at = ?
+                   WHERE case_id = ?""",
+                (next_status, next_assignee, next_disposition, next_notes, now_iso, case_id),
+            )
+            self.conn.commit()
+            return self.get_case(case_id)
 
     def close(self) -> None:
         """Close the underlying SQLite connection safely under the engine lock."""

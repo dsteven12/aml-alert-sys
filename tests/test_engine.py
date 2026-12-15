@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 
 from aml.db import create_schema, insert_transaction
-from aml.engine import AMLEngine
+from aml.engine import AMLEngine, CaseNotFound
 from aml.normalize import normalize_transaction
 from aml.ruleset import compute_ruleset_hash, evaluate_rule, load_ruleset, validate_ruleset
 
@@ -470,4 +470,214 @@ def test_compute_aggregate_normalizes_mixed_case_filter_values() -> None:
 
     assert value == 1.0
     assert ids == ["TX_NORM_AGG"]
+    engine.close()
+
+
+def test_engine_groups_multiple_alerts_for_same_customer_into_one_open_case_and_escalates_severity() -> None:
+    """Verify multiple alerts for one customer share one OPEN case and escalate severity."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    batch = [
+        {
+            "tx_id": "TX_G1",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-10T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 8500.0,
+        },
+        {
+            "tx_id": "TX_G2",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-12T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9100.0,
+        },
+        {
+            "tx_id": "TX_G3",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-13T10:00:00Z",
+            "tx_type": "cash_deposit",
+            "direction": "inbound",
+            "channel": "branch",
+            "country": "US",
+            "amount": 9400.0,
+        },
+        {
+            "tx_id": "TX_G4",
+            "customer_id": "CUST_CASE_1",
+            "timestamp": "2026-12-14T10:00:00Z",
+            "tx_type": "wire",
+            "direction": "outbound",
+            "channel": "online",
+            "country": "IR",
+            "amount": 2500.0,
+        },
+    ]
+
+    summary = engine.ingest(batch)
+    cases = engine.conn.execute("SELECT * FROM cases WHERE customer_id = 'CUST_CASE_1'").fetchall()
+    alerts = engine.conn.execute("SELECT case_id FROM alerts WHERE customer_id = 'CUST_CASE_1'").fetchall()
+
+    assert summary["alerts_created"] == 2
+    assert summary["cases_opened"] == 1
+    assert len(cases) == 1
+    assert cases[0]["status"] == "OPEN"
+    assert cases[0]["severity"] == "CRITICAL"
+    assert all(row["case_id"] == cases[0]["case_id"] for row in alerts)
+    engine.close()
+
+
+def test_engine_never_reopens_closed_case_and_opens_new_case_instead() -> None:
+    """Verify new alerts for a customer with a CLOSED case open a fresh case."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    first_summary = engine.ingest(
+        [
+            {
+                "tx_id": "TX_CL1",
+                "customer_id": "CUST_CASE_2",
+                "timestamp": "2026-12-10T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "KP",
+                "amount": 2000.0,
+            }
+        ]
+    )
+    first_case = engine.conn.execute(
+        "SELECT case_id FROM cases WHERE customer_id = 'CUST_CASE_2'"
+    ).fetchone()
+    engine.conn.execute(
+        "UPDATE cases SET status = 'CLOSED', disposition = 'CLOSED_NO_ACTION' WHERE case_id = ?",
+        (first_case["case_id"],),
+    )
+    engine.conn.commit()
+
+    second_summary = engine.ingest(
+        [
+            {
+                "tx_id": "TX_CL2",
+                "customer_id": "CUST_CASE_2",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "SY",
+                "amount": 3000.0,
+            }
+        ]
+    )
+    cases = engine.conn.execute(
+        "SELECT case_id, status FROM cases WHERE customer_id = 'CUST_CASE_2' ORDER BY created_at ASC"
+    ).fetchall()
+
+    assert first_summary["cases_opened"] == 1
+    assert second_summary["cases_opened"] == 1
+    assert len(cases) == 2
+    assert cases[0]["status"] == "CLOSED"
+    assert cases[1]["status"] == "OPEN"
+    engine.close()
+
+
+def test_list_cases_ranks_critical_before_high_and_get_case_returns_dossier() -> None:
+    """Verify queue orders CRITICAL above HIGH and get_case returns dossier or CaseNotFound."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_Q1",
+                "customer_id": "CUST_HIGH",
+                "timestamp": "2026-12-10T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8500.0,
+            },
+            {
+                "tx_id": "TX_Q2",
+                "customer_id": "CUST_HIGH",
+                "timestamp": "2026-12-11T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8600.0,
+            },
+            {
+                "tx_id": "TX_Q3",
+                "customer_id": "CUST_HIGH",
+                "timestamp": "2026-12-12T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8700.0,
+            },
+            {
+                "tx_id": "TX_Q4",
+                "customer_id": "CUST_CRIT",
+                "timestamp": "2026-12-13T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 2000.0,
+            },
+        ]
+    )
+
+    queue = engine.list_cases()
+    dossier = engine.get_case(queue[0]["case_id"])
+
+    assert len(queue) == 2
+    assert queue[0]["severity"] == "CRITICAL"
+    assert queue[1]["severity"] == "HIGH"
+    assert len(dossier["alerts"]) == 1
+    assert len(dossier["transactions"]) == 1
+    with pytest.raises(CaseNotFound):
+        engine.get_case("CASE_MISSING")
+    engine.close()
+
+
+def test_update_case_requires_valid_disposition_on_close_and_transitions_status() -> None:
+    """Verify closing a case requires a valid disposition while IN_REVIEW allows assignee updates."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_U1",
+                "customer_id": "CUST_UPD",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "MM",
+                "amount": 1500.0,
+            }
+        ]
+    )
+    case_id = engine.list_cases()[0]["case_id"]
+
+    in_review = engine.update_case(case_id, status="IN_REVIEW", assignee="analyst_1")
+    assert in_review["status"] == "IN_REVIEW"
+    assert in_review["assignee"] == "analyst_1"
+
+    with pytest.raises(ValueError, match="disposition"):
+        engine.update_case(case_id, status="CLOSED")
+
+    closed = engine.update_case(
+        case_id,
+        status="CLOSED",
+        disposition="SAR_ESCALATED",
+        notes="Confirmed high-risk wire",
+    )
+    assert closed["status"] == "CLOSED"
+    assert closed["disposition"] == "SAR_ESCALATED"
+    assert closed["notes"] == "Confirmed high-risk wire"
     engine.close()
