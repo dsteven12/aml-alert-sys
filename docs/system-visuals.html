@@ -87,6 +87,9 @@
       overflow: hidden;
     }
     .workspace.inspector-collapsed { grid-template-columns: 205px 1fr 0px; }
+    .workspace.palette-collapsed { grid-template-columns: 0px 1fr 340px; }
+    .workspace.palette-collapsed.inspector-collapsed { grid-template-columns: 0px 1fr 0px; }
+    .workspace.palette-collapsed .palette { padding: 0; border-right: none; overflow: hidden; }
     .palette {
       background: var(--surface);
       border-right: 1px solid var(--border);
@@ -284,6 +287,7 @@
               <button type="button" class="zoom-btn" id="btn-zoom-in" title="Zoom in">+</button>
               <button type="button" class="zoom-btn" id="btn-zoom-fit" title="Reset view">Fit</button>
             </div>
+            <button type="button" class="btn" id="btn-toggle-palette" title="Toggle component list">Hide Nav</button>
             <button type="button" class="btn" id="btn-toggle-inspector" title="Toggle details panel">Hide Panel</button>
           </div>
         </div>
@@ -743,6 +747,12 @@
     document.getElementById("btn-zoom-in").addEventListener("click", () => zoomBy(0.82));
     document.getElementById("btn-zoom-out").addEventListener("click", () => zoomBy(1.22));
     document.getElementById("btn-zoom-fit").addEventListener("click", fitCanvas);
+
+    document.getElementById("btn-toggle-palette").addEventListener("click", e => {
+      viz.paletteCollapsed = !viz.paletteCollapsed;
+      document.getElementById("workspace-grid").classList.toggle("palette-collapsed", viz.paletteCollapsed);
+      e.target.textContent = viz.paletteCollapsed ? "Show Nav" : "Hide Nav";
+    });
 
     document.getElementById("btn-toggle-inspector").addEventListener("click", e => {
       viz.inspectorCollapsed = !viz.inspectorCollapsed;
