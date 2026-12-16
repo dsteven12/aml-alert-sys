@@ -302,7 +302,7 @@
           <span class="badge-count" id="badge-transactions">0</span>
         </button>
         <button class="nav-btn" data-view="pipeline" id="nav-pipeline">
-          <span>Pipeline Flow</span>
+          <span>Pipeline Flow &amp; Architecture</span>
         </button>
         <button class="nav-btn" data-view="rules" id="nav-rules">
           <span>Rules</span>
@@ -398,14 +398,25 @@
         </div>
       </section>
 
-      <!-- View 2: Pipeline Flow -->
+      <!-- View 2: Pipeline Flow & Architecture -->
       <section id="view-pipeline" class="hidden">
-        <div style="margin-bottom:14px;">
-          <h2 style="margin:0 0 4px;font-size:18px;">Decision Pipeline Architecture</h2>
-          <div style="color:var(--text-muted);font-size:13px;">Inspect each deterministic stage from raw ingestion to analyst case routing.</div>
+        <div class="toolbar">
+          <div>
+            <h2 style="margin:0 0 4px;font-size:18px;">Pipeline Flow &amp; Architecture</h2>
+            <div style="color:var(--text-muted);font-size:13px;">Inspect each deterministic stage and the live system architecture explorer.</div>
+          </div>
+          <div class="pill-group" id="pipeline-subtabs">
+            <button class="pill active" data-psubtab="flow">Decision Pipeline</button>
+            <button class="pill" data-psubtab="arch">System Architecture</button>
+          </div>
         </div>
-        <div class="pipeline-grid" id="pipeline-stages"></div>
-        <div class="card" id="pipeline-focus"></div>
+        <div id="pipeline-flow-panel">
+          <div class="pipeline-grid" id="pipeline-stages"></div>
+          <div class="card" id="pipeline-focus"></div>
+        </div>
+        <div id="pipeline-arch-panel" class="hidden">
+          <iframe id="system-visuals-frame" src="/system-visuals" title="System Architecture Visuals" style="width:100%;height:78vh;border:1px solid var(--border);border-radius:10px;background:#fff;"></iframe>
+        </div>
       </section>
 
       <!-- View 3: Rules -->
@@ -797,13 +808,19 @@
       const titles = {
         cases: "Case Queue",
         transactions: "Evaluated Transactions",
-        pipeline: "Pipeline Flow",
+        pipeline: "Pipeline Flow & Architecture",
         rules: "Rules",
         quarantine: "Quarantine & API"
       };
       document.getElementById("breadcrumb-view").textContent = titles[view];
       if (view === "transactions") loadTransactionsLedger();
-      if (view === "pipeline") renderPipeline();
+      if (view === "pipeline") {
+        renderPipeline();
+        const frame = document.getElementById("system-visuals-frame");
+        if (frame && frame.contentWindow && typeof frame.contentWindow.syncLiveTelemetry === "function") {
+          frame.contentWindow.syncLiveTelemetry();
+        }
+      }
       if (view === "rules") loadRules();
       if (view === "quarantine") loadQuarantine();
     }
@@ -1379,6 +1396,19 @@
       const isCatalog = p.dataset.subtab === "catalog";
       document.getElementById("rules-catalog-panel").classList.toggle("hidden", !isCatalog);
       document.getElementById("rules-yaml-panel").classList.toggle("hidden", isCatalog);
+    }));
+
+    document.querySelectorAll("#pipeline-subtabs .pill").forEach(p => p.addEventListener("click", () => {
+      document.querySelectorAll("#pipeline-subtabs .pill").forEach(x => x.classList.toggle("active", x === p));
+      const isFlow = p.dataset.psubtab === "flow";
+      document.getElementById("pipeline-flow-panel").classList.toggle("hidden", !isFlow);
+      document.getElementById("pipeline-arch-panel").classList.toggle("hidden", isFlow);
+      if (!isFlow) {
+        const frame = document.getElementById("system-visuals-frame");
+        if (frame && frame.contentWindow && typeof frame.contentWindow.syncLiveTelemetry === "function") {
+          frame.contentWindow.syncLiveTelemetry();
+        }
+      }
     }));
 
     document.getElementById("btn-open-rule-builder").addEventListener("click", openRuleBuilder);

@@ -3,211 +3,828 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>aml-alert-system_v2 — Scoped v1 System Visuals</title>
+  <title>aml-alert-system_v2 — Interactive System Visuals</title>
   <style>
     :root {
-      --bg: #f8fafc;
+      --bg: #faf7f2;
       --surface: #ffffff;
-      --surface-muted: #f1f5f9;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --text-secondary: #334155;
-      --text-muted: #64748b;
-      --accent: #0f172a;
-      --blue: #2563eb;
+      --surface-warm: #f5f0e6;
+      --border: #e6dfd3;
+      --border-strong: #d5cbb8;
+      --text: #1c1917;
+      --text-secondary: #57534e;
+      --text-muted: #78716c;
+      --pill-dark: #1c1917;
       --green: #15803d;
-      --amber: #d97706;
-      --red: #dc2626;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --amber: #b45309;
+      --red: #b91c1c;
+      --blue: #1d4ed8;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 13.5px; line-height: 1.5; }
-    .mono { font-family: var(--mono); font-size: 12px; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .mono { font-family: var(--font-mono); font-size: 11.5px; }
+    .shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
     .topbar {
+      flex-shrink: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 18px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 12px 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
+      z-index: 10;
     }
-    .pill-group { display: inline-flex; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 3px; }
-    .pill-btn { border: none; background: transparent; padding: 6px 14px; border-radius: 999px; cursor: pointer; font-size: 12.5px; color: var(--text-secondary); }
-    .pill-btn.active { background: var(--accent); color: #ffffff; font-weight: 600; }
-    .container { max-width: 1240px; margin: 0 auto; padding: 22px; }
-    .hidden { display: none; }
-    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--surface-muted); color: var(--text-secondary); }
-    .badge-blue { background: #eff6ff; color: var(--blue); }
-    .badge-green { background: #f0fdf4; color: var(--green); }
-    .badge-red { background: #fef2f2; color: var(--red); }
-    .stage-btn { text-align: left; cursor: pointer; width: 100%; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 14px; }
-    .stage-btn.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
-    .stage-btn.active .badge { background: rgba(255,255,255,0.2); color: #ffffff; }
-    pre { background: var(--surface-muted); padding: 12px; border-radius: 8px; overflow-x: auto; font-family: var(--mono); font-size: 12px; margin: 8px 0 0; }
-    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { background: var(--surface-muted); color: var(--text-secondary); }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill-group {
+      display: inline-flex;
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .pill-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-btn.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08); }
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--surface-warm); }
+    .btn-dark { background: var(--pill-dark); color: #ffffff; border-color: var(--pill-dark); }
+    .btn-dark:hover { opacity: 0.9; background: var(--pill-dark); }
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 205px 1fr 340px;
+      overflow: hidden;
+    }
+    .workspace.inspector-collapsed { grid-template-columns: 205px 1fr 0px; }
+    .palette {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 12px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .pal-group { margin-bottom: 14px; }
+    .pal-head {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .pal-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      margin-bottom: 4px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .pal-item:hover { background: var(--surface-warm); }
+    .pal-item.active { background: var(--surface-warm); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
+    .pal-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); flex-shrink: 0; }
+    .pal-item.active .pal-dot { background: var(--green); }
+    .canvas-wrap {
+      position: relative;
+      overflow: hidden;
+      min-height: 0;
+      background-color: var(--bg);
+      background-image:
+        linear-gradient(30deg, rgba(213, 203, 184, 0.25) 1px, transparent 1px),
+        linear-gradient(150deg, rgba(213, 203, 184, 0.25) 1px, transparent 1px);
+      background-size: 36px 21px;
+      user-select: none;
+    }
+    .canvas-subbar {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      z-index: 4;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      pointer-events: none;
+    }
+    .canvas-subbar > * { pointer-events: auto; }
+    .zoom-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 3px 6px;
+      box-shadow: 0 2px 8px rgba(28, 25, 23, 0.06);
+    }
+    .zoom-btn {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .zoom-btn:hover { background: var(--surface-warm); }
+    .zoom-readout { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); min-width: 38px; text-align: center; }
+    .svg-stage { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+    .svg-stage.panning { cursor: grabbing; }
+    .edge-line { fill: none; stroke: #a89f91; stroke-width: 1.8; stroke-dasharray: 5 5; }
+    .edge-line.active-flow { stroke: #57534e; animation: dashMove 1.4s linear infinite; }
+    .edge-line.warn-flow { stroke: var(--amber); animation: dashMove 1.2s linear infinite; }
+    @keyframes dashMove { to { stroke-dashoffset: -20; } }
+    .node-group { cursor: pointer; }
+    .node-group:hover .node-hit { filter: drop-shadow(0 6px 14px rgba(28, 25, 23, 0.14)); }
+    .inspector {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 14px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .workspace.inspector-collapsed .inspector { padding: 0; border-left: none; overflow: hidden; }
+    .scope-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .scope-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .scope-card-head { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text); margin-bottom: 4px; font-size: 11.5px; }
+    .scope-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .scope-card ul { margin: 0; padding-left: 15px; }
+    .scope-card li { margin-bottom: 2px; }
+    .insp-kicker { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .insp-title { font-size: 16px; font-weight: 700; margin: 2px 0 8px; }
+    .insp-desc { color: var(--text-secondary); margin: 0 0 10px; font-size: 12.5px; }
+    .mini-chart-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+    }
+    .trace-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      white-space: pre-wrap;
+      margin-top: 6px;
+      color: var(--text);
+    }
+    .telemetry {
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .tel-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .tel-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .tel-val { font-family: var(--font-mono); font-size: 19px; font-weight: 700; margin: 2px 0; }
+    .tel-sub { font-size: 11px; color: var(--text-secondary); }
+    @media (max-width: 980px) {
+      .shell { height: auto; overflow: visible; }
+      .workspace, .workspace.inspector-collapsed { grid-template-columns: 1fr; overflow: visible; }
+      .palette { display: flex; gap: 10px; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .svg-stage { min-height: 460px; }
+      .inspector { border-left: none; border-top: 1px solid var(--border); }
+      .telemetry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <strong>aml-alert-system_v2</strong>
-      <span style="color:var(--text-muted);margin-left:8px;">Scoped v1 Architecture &amp; Data-Flow Explorer</span>
-    </div>
-    <div class="pill-group" id="view-tabs">
-      <button class="pill-btn active" data-view="pipeline">Pipeline &amp; Modules</button>
-      <button class="pill-btn" data-view="schema">5-Table SQLite Schema</button>
-      <button class="pill-btn" data-view="api">FastAPI Surface</button>
-      <button class="pill-btn" data-view="scenarios">v1 Scenarios</button>
-    </div>
-  </header>
-
-  <main class="container">
-    <section id="view-pipeline">
-      <div class="grid-4" id="stage-cards"></div>
-      <div class="card" id="stage-detail" style="margin-top:16px;"></div>
-    </section>
-
-    <section id="view-schema" class="hidden">
-      <div class="grid-2" id="schema-cards"></div>
-    </section>
-
-    <section id="view-api" class="hidden">
-      <div class="card">
-        <h3 style="margin:0 0 10px;">FastAPI Endpoints (<code>api.py</code>)</h3>
-        <table>
-          <thead><tr><th>Method &amp; Path</th><th>Purpose</th><th>Error Mapping</th></tr></thead>
-          <tbody id="api-rows"></tbody>
-        </table>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span>aml-alert-system_v2 System Visuals</span>
+        <div class="pill-group" id="scenario-pills">
+          <button type="button" class="pill-btn" data-scenario="arch">0. Full Architecture</button>
+          <button type="button" class="pill-btn active" data-scenario="dataflow">1. UI → Backend Flow</button>
+          <button type="button" class="pill-btn" data-scenario="rules">2. Dynamic Rules &amp; Queue</button>
+          <button type="button" class="pill-btn" data-scenario="icm">3. ICM &amp; Live Slice</button>
+        </div>
       </div>
-    </section>
+      <div class="controls">
+        <button type="button" class="btn btn-dark" id="btn-play">Pause</button>
+        <button type="button" class="btn" id="btn-restart">Restart</button>
+        <div class="pill-group" id="speed-pills">
+          <button type="button" class="pill-btn" data-speed="0.5">0.5x</button>
+          <button type="button" class="pill-btn active" data-speed="1">1x</button>
+          <button type="button" class="pill-btn" data-speed="2">2x</button>
+        </div>
+        <span class="mono" id="clock-readout" style="min-width:44px;text-align:right">0.0s</span>
+        <div class="pill-group" id="view-pills">
+          <button type="button" class="pill-btn" data-mode="flat">Flat</button>
+          <button type="button" class="pill-btn active" data-mode="3d">3D</button>
+        </div>
+      </div>
+    </header>
 
-    <section id="view-scenarios" class="hidden">
-      <div class="grid-2" id="scenario-cards"></div>
-    </section>
-  </main>
+    <div class="workspace" id="workspace-grid">
+      <aside class="palette" id="palette-rail" aria-label="System components"></aside>
+      <main class="canvas-wrap" id="canvas-wrap">
+        <div class="canvas-subbar">
+          <div id="variant-bar"></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <div class="zoom-controls" aria-label="Diagram pan and zoom controls">
+              <button type="button" class="zoom-btn" id="btn-zoom-out" title="Zoom out">−</button>
+              <span class="zoom-readout" id="zoom-readout">100%</span>
+              <button type="button" class="zoom-btn" id="btn-zoom-in" title="Zoom in">+</button>
+              <button type="button" class="zoom-btn" id="btn-zoom-fit" title="Reset view">Fit</button>
+            </div>
+            <button type="button" class="btn" id="btn-toggle-inspector" title="Toggle details panel">Hide Panel</button>
+          </div>
+        </div>
+        <svg id="stage-svg" class="svg-stage" viewBox="0 0 920 520" preserveAspectRatio="xMidYMid meet"></svg>
+      </main>
+      <aside class="inspector" id="inspector-card" aria-label="Selected component details"></aside>
+    </div>
+
+    <footer class="telemetry" id="telemetry-strip"></footer>
+  </div>
 
   <script>
-    const STAGES = [
+    const SCOPE_CARDS = [
       {
-        title: "1. Ingest & UTC Quarantine",
-        module: "aml/normalize.py + aml/db.py",
-        summary: "Validates required fields, converts offsets to UTC (+00:00), and isolates malformed rows without halting valid rows.",
-        contract: "Input: raw JSON dict[] -> Output: transactions + quarantined_transactions + ingest_runs",
-        code: "if dt.tzinfo is None:\n    raise ValueError('Timestamp must include an explicit timezone offset')\nINSERT INTO transactions (...) ON CONFLICT(tx_id) DO NOTHING"
+        color: "#15803d",
+        title: "Scoped v1 Core (Active)",
+        items: [
+          "Runs 2 core topologies (STRUCTURING, HIGH_RISK_JURISDICTION) + custom RU/BY outbound wire rule (3 rules).",
+          "Strict UTC +00:00 quarantine, ON CONFLICT idempotency, and CLOSED case lock."
+        ]
       },
       {
-        title: "2. Rolling SQL Windows",
-        module: "aml/engine.py",
-        summary: "Queries [T - window_days, T] inclusive on indexed (customer_id, timestamp) for count, sum, and zero-guarded ratio.",
-        contract: "Input: normalized tx + agg_def -> Output: (metric_value, contributing_tx_ids)",
-        code: "WHERE customer_id = ? AND timestamp >= ? AND timestamp <= ?\nAND amount >= ? AND amount < 10000  -- excludes CTR $10,000"
+        color: "#0369a1",
+        title: "Day-Of UI & Rule Extensions",
+        items: [
+          "Typed Rule Builder (/api/rules/schema, POST /api/rules defaulting enabled: false, DELETE with modal).",
+          "Dynamic custom-rule synthetic rows, cascading #filter-rule queue filter, and literal Demo Tour."
+        ]
       },
       {
-        title: "3. Declarative YAML Rules",
-        module: "aml/ruleset.py + config/rules.yaml",
-        summary: "Validates rule bounds, computes SHA-256 ruleset_hash, and evaluates all conditions without short-circuiting.",
-        contract: "Input: rule + context -> Output: (fired, condition_results) -> alerts.evidence_json",
-        code: "ALT_{rule_id}_v{rule_version}_{tx_id}\nON CONFLICT(alert_id) DO NOTHING"
-      },
-      {
-        title: "4. Customer Case Routing",
-        module: "aml/engine.py + api.py + static/index.html",
-        summary: "Groups alerts by customer_id into OPEN/IN_REVIEW cases, escalates severity, and never reopens CLOSED cases.",
-        contract: "Input: alert + severity -> Output: severity-ranked queue + 3-tab Analyst Dossier",
-        code: "if next_status == 'CLOSED' and next_disposition not in VALID_DISPOSITIONS:\n    raise ValueError('Closing a case requires a valid disposition')"
+        color: "#b91c1c",
+        title: "Excluded From v1 Scope",
+        items: [
+          "Shadow Mode, Backtesting, streaming brokers, rule superseding, and AI narratives are excluded.",
+          "SQLite uses 5 core tables + RLock without extra reference extension modules."
+        ]
       }
     ];
 
-    const TABLES = [
-      { name: "transactions", pk: "tx_id TEXT PRIMARY KEY", idx: "idx_transactions_customer_ts(customer_id, timestamp)", cols: "customer_id, timestamp (+00:00), tx_type, amount, direction, channel, counterparty_id, country, raw_json" },
-      { name: "quarantined_transactions", pk: "id INTEGER PRIMARY KEY AUTOINCREMENT", idx: "—", cols: "tx_id, raw_payload, error_reason, quarantined_at" },
-      { name: "cases", pk: "case_id TEXT PRIMARY KEY", idx: "—", cols: "customer_id, status (OPEN/IN_REVIEW/CLOSED), severity, assignee, disposition, notes, created_at, updated_at" },
-      { name: "alerts", pk: "alert_id TEXT PRIMARY KEY", idx: "—", cols: "case_id, rule_id, tx_id, customer_id, severity, ruleset_hash, evidence_json, created_at" },
-      { name: "ingest_runs", pk: "run_id INTEGER PRIMARY KEY AUTOINCREMENT", idx: "—", cols: "total_rows, inserted, duplicates_skipped, quarantined, alerts_created, cases_opened, created_at" }
-    ];
+    const SCENARIOS = {
+      arch: {
+        title: "Full System Architecture (aml-alert-system_v2)",
+        summary: "Shows all 9 built modules across the Scoped v1 Core and Day-Of Rule Builder & Case Queue capabilities.",
+        defaultView: { x: 0, y: 10, w: 1300, h: 500 },
+        boundaries: [
+          { label: "Scoped v1 Core + Day-Of Rule Builder (9 Modules)", x: 30, y: 35, w: 1240, h: 435, color: "#15803d" }
+        ],
+        variants: [
+          { id: "v1", label: "v1 Core Path", activeEdges: ["ui-api", "api-engine", "api-gen", "engine-norm", "engine-rule", "engine-yaml", "engine-db"], stats: ["2+1", "14", "39", "5 tables", "0"] },
+          {
+            id: "cli",
+            label: "CLI Verifier",
+            activeEdges: ["cli-gen", "cli-engine", "engine-norm", "engine-rule", "engine-yaml", "engine-db"],
+            stats: ["5,000", "14", "39", "Temp DB", "PASS"],
+            telemetryLabels: [
+              ["BATCH ROWS", "Seed 42"],
+              ["PLANTED CASES", "Seed 42"],
+              ["ALERTS FIRED", "Version-scoped"],
+              ["SQLITE TABLES", "Temp DB"],
+              ["QUARANTINE", "Isolated safely"]
+            ]
+          }
+        ],
+        nodes: [
+          { id: "ui", group: "ENTRYPOINTS", label: "BSA Analyst Console", badge: "static/index.html", x: 145, y: 145, color: "#1d4ed8", role: "Zero-build UI", pain: "Analysts need one accessible browser console for Case Queue, 3-tab Dossier, Typed Rule Builder, and Quarantine inspection without SQL tools.", flow: "Sends REST JSON requests to FastAPI and renders KPIs, cascading rule filters, Delete Rule confirmation, and literal Demo Tour.", trace: "static/index.html -> Case Queue, Dossier, Rule Builder, Pipeline Flow, Demo Tour" },
+          { id: "cli", group: "ENTRYPOINTS", label: "CLI Verifier", badge: "run_all.py", x: 145, y: 345, color: "#57534e", role: "Smoke Runner", pain: "Manual setup hides drift between synthetic generation, pytest checks, and Uvicorn serving.", flow: "Runs a 5,000-row batch + duplicate replay in a temporary SQLite DB, runs pytest -v, and serves unseeded via --serve.", trace: "python run_all.py [--serve]" },
+          { id: "api", group: "V1 CORE", label: "FastAPI Factory", badge: "api.py · create_app", x: 400, y: 145, color: "#0f766e", role: "HTTP Boundary", pain: "Import-time DB side effects break tests and unhandled exceptions leak stack traces.", flow: "Wires AMLEngine, /api/rules/schema, POST/DELETE /api/rules, POST /api/reset, and uniform _error handlers (CaseNotFound -> 404, ValueError -> 400, 422).", trace: "api.py: create_app(db_path, rules_path)" },
+          { id: "gen", group: "V1 CORE", label: "5k Dataset Generator", badge: "dataset_generator.py", x: 400, y: 345, color: "#0369a1", role: "Synthetic Seed", pain: "Demos and regression tests need deterministic planted cases, near-misses, duplicates, malformed rows, plus matching rows for enabled custom rules.", flow: "Deterministic generator (seed=42) producing 5,000 baseline rows plus dynamic matching rows for enabled custom rules.", trace: "aml/dataset_generator.py: generate_dataset(seed=42)" },
+          { id: "engine", group: "V1 CORE", label: "AMLEngine Orchestrator", badge: "engine.py · RLock", x: 665, y: 245, color: "#15803d", role: "Core Orchestrator", pain: "Concurrent writes and unversioned alert IDs corrupt audit trails and window bounds.", flow: "Serializes batch ingestion under RLock, queries [T - window_days, T] SQLite windows, emits ALT_<rule_id>_v<ver>_<tx_id>, and groups customer cases.", trace: "aml/engine.py: AMLEngine.ingest_batch()" },
+          { id: "norm", group: "V1 CORE", label: "UTC & Amount Normalizer", badge: "aml/normalize.py", x: 935, y: 120, color: "#b45309", role: "Input Hygiene", pain: "Naive timestamps shift 5-day windows by 5 hours and boolean amounts coerce to $1/$0.", flow: "Aligns explicit offsets and Z suffixes to +00:00 UTC and quarantines naive timestamps, booleans, and amounts <= 0.", trace: "aml/normalize.py: normalize_transaction()" },
+          { id: "rule", group: "V1 CORE", label: "YAML Ruleset Gatekeeper", badge: "ruleset.py · SHA-256", x: 935, y: 265, color: "#0369a1", role: "Decisioning", pain: "Examiners need pass/fail proof on every condition, and SHADOW mode must be blocked in v1.", flow: "Enforces symbol operators (including not_in), computes SHA-256 ruleset_hash, and runs non-short-circuiting evaluate_rule() checks.", trace: "aml/ruleset.py: evaluate_rule() -> evidence_json" },
+          { id: "yaml", group: "V1 CORE", label: "Declarative Rules", badge: "config/rules.yaml", x: 1185, y: 145, color: "#6d28d9", role: "Policy Config", pain: "Hardcoding thresholds in Python requires code deploys for compliance changes.", flow: "Stores RULE_STRUCTURING_5D, RULE_HIGH_RISK_JURISDICTION, and RULE_RU_BY_OUTBOUND_WIRE_CHECK (immutable PUT -> 405).", trace: "config/rules.yaml (3 rules)" },
+          { id: "db", group: "V1 CORE", label: "SQLite 5-Table Store", badge: "db.py · 5 tables", x: 1185, y: 365, color: "#15803d", role: "Persistence", pain: "Retries duplicate alerts and unindexed timestamp scans slow down rolling windows.", flow: "Defines 5 core tables (transactions, quarantined_transactions, cases, alerts, ingest_runs) with (customer_id, timestamp) index and ON CONFLICT DO NOTHING.", trace: "aml/db.py: init_db() + 5 core tables" }
+        ],
+        edges: [
+          { id: "ui-api", from: "ui", to: "api", label: "REST JSON" },
+          { id: "cli-engine", from: "cli", to: "engine", label: "temp DB check", curve: -45, labelT: 0.45 },
+          { id: "cli-gen", from: "cli", to: "gen", label: "seed 42" },
+          { id: "api-gen", from: "api", to: "gen", label: "/ingest/synthetic" },
+          { id: "api-engine", from: "api", to: "engine", label: "RLock calls", curve: -25 },
+          { id: "engine-norm", from: "engine", to: "norm", label: "UTC +00:00", curve: -25 },
+          { id: "engine-rule", from: "engine", to: "rule", label: "full-pass OPS" },
+          { id: "engine-yaml", from: "engine", to: "yaml", label: "read / append / delete", curve: -6, labelT: 0.50 },
+          { id: "engine-db", from: "engine", to: "db", label: "5-table windows & cases", curve: 75, labelT: 0.5 }
+        ],
+        telemetryLabels: [
+          ["ACTIVE RULES", "2 core + custom"],
+          ["ACTIVE CASES", "Seed 42"],
+          ["ALERTS FIRED", "Version-scoped"],
+          ["SQLITE TABLES", "5 Core Tables"],
+          ["QUARANTINE", "Isolated safely"]
+        ]
+      },
+      dataflow: {
+        title: "UI-to-Backend & Transaction Data Flow",
+        summary: "Traces how one click in static/index.html flows through FastAPI, UTC normalization, rolling SQL windows, and customer case grouping.",
+        defaultView: { x: 0, y: 0, w: 1090, h: 520 },
+        boundaries: [
+          { label: "Scoped v1 Core Pipeline", x: 30, y: 40, w: 1030, h: 430, color: "#15803d" }
+        ],
+        variants: [
+          { id: "happy", label: "5,000-Row Batch", activeEdges: ["ui-api", "api-norm", "norm-db", "db-win", "win-rule", "rule-case"], stats: ["5,000", "28", "39", "14", "10"] },
+          { id: "quarantine", label: "Naive Timestamp Row", activeEdges: ["ui-api", "api-norm", "norm-quar"], stats: ["1", "1", "0", "0", "0"] },
+          { id: "retry", label: "Duplicate Batch Retry", activeEdges: ["ui-api", "api-norm", "norm-db"], stats: ["5,000", "0", "0", "0", "5,000"] }
+        ],
+        nodes: [
+          { id: "ui", group: "UI & API", label: "Analyst Console", badge: "static/index.html", x: 130, y: 195, color: "#1d4ed8", role: "Presentation", pain: "Analysts need one screen for queue triage, rule proof, and bad-row visibility without SQL tools.", flow: "Sends POST /ingest or /ingest/synthetic and renders JSON responses into KPIs and the 3-tab Case Dossier.", trace: "static/index.html -> apiCall('/ingest/synthetic') -> refreshAll()" },
+          { id: "api", group: "UI & API", label: "FastAPI Factory", badge: "api.py · RLock", x: 335, y: 195, color: "#0f766e", role: "HTTP Boundary", pain: "Import-time DB side effects break tests and unhandled exceptions leak ugly traces.", flow: "create_app(db_path, rules_path) acquires engine.lock and maps CaseNotFound (404) before ValueError (400) plus 422.", trace: "api.py: create_app() -> _error() -> engine.ingest_batch()" },
+          { id: "norm", group: "NORMALIZE", label: "UTC Gatekeeper", badge: "aml/normalize.py", x: 540, y: 195, color: "#b45309", role: "Hygiene", pain: "Naive timestamps shift 5-day windows by 5 hours; boolean amounts coerce to $1/$0.", flow: "Enforces +00:00 offsets, checks isinstance(x, bool) before (int, float), and routes invalid rows to Quarantine.", trace: "normalize.py: normalize_transaction() -> +00:00 or ValueError" },
+          { id: "quar", group: "STORAGE", label: "Quarantine Table", badge: "28 malformed", x: 540, y: 395, color: "#b91c1c", role: "Dead-Letter", pain: "One malformed row must never halt monitoring for 999 valid customer transactions.", flow: "Stores raw_payload and error_reason in quarantined_transactions for upstream remediation.", trace: "db.py: quarantine() -> INSERT INTO quarantined_transactions" },
+          { id: "db", group: "STORAGE", label: "SQLite Ledger", badge: "ON CONFLICT", x: 745, y: 195, color: "#15803d", role: "Idempotency", pain: "Network retries must never create duplicate alerts for BSA analysts.", flow: "Sorts valid rows ascending by UTC and inserts with ON CONFLICT(tx_id) DO NOTHING.", trace: "db.py: insert_transaction() -> inserted == True/False" },
+          { id: "win", group: "ENGINE & SQL", label: "Rolling Windows", badge: "[T - 5d, T]", x: 950, y: 120, color: "#6d28d9", role: "Aggregates", pain: "Off-by-one window bounds miss exact day-5 structuring deposits.", flow: "Queries indexed (customer_id, timestamp) inclusively for count, sum, and zero-guarded ratio.", trace: "engine.py: _query_window_rows() -> [T - window_days, T]" },
+          { id: "rule", group: "ENGINE & SQL", label: "YAML Ruleset", badge: "SHA-256", x: 950, y: 270, color: "#0369a1", role: "Decisioning", pain: "Examiners need pass/fail proof on every condition, not just the first match.", flow: "evaluate_rule() runs a full non-short-circuiting pass and snapshots condition_results + ruleset_hash.", trace: "ruleset.py: evaluate_rule() -> evidence_json" },
+          { id: "case", group: "GOVERNANCE", label: "Case Router", badge: "CLOSED guard", x: 745, y: 395, color: "#1c1917", role: "Workflow", pain: "Auto-reopening signed-off SAR cases corrupts the compliance audit trail.", flow: "Groups into OPEN/IN_REVIEW per customer, escalates severity, and opens fresh cases instead of touching CLOSED.", trace: "engine.py: _route_to_case() -> ALT_<rule_id>_v<ver>_<tx_id>" }
+        ],
+        edges: [
+          { id: "ui-api", from: "ui", to: "api", label: "POST /ingest" },
+          { id: "api-norm", from: "api", to: "norm", label: "RLock batch" },
+          { id: "norm-quar", from: "norm", to: "quar", label: "reject invalid", warn: true },
+          { id: "norm-db", from: "norm", to: "db", label: "+00:00 UTC" },
+          { id: "db-win", from: "db", to: "win", label: "SQL index" },
+          { id: "win-rule", from: "win", to: "rule", label: "aggregates" },
+          { id: "rule-case", from: "rule", to: "case", label: "evidence_json" }
+        ],
+        telemetryLabels: [
+          ["INGESTED", "Rows processed"],
+          ["QUARANTINED", "Bad rows isolated"],
+          ["ALERTS FIRED", "Traceable hits"],
+          ["CASES OPENED", "Customer-grouped"],
+          ["DEDUPED RETRIES", "Skipped safely"]
+        ]
+      },
+      rules: {
+        title: "Dynamic Rule Builder, Immutability & Queue Filtering",
+        summary: "Shows the day-of Rule Builder lifecycle: typed schema discovery, disabled-by-default creation, PUT 405 lock, dynamic synthetic generation, and cascading Case Queue filters.",
+        defaultView: { x: 0, y: 15, w: 1200, h: 460 },
+        boundaries: [
+          { label: "Rule Lifecycle (api.py + aml/ruleset.py)", x: 30, y: 55, w: 800, h: 375, color: "#0369a1" },
+          { label: "Dynamic Seed & Queue", x: 860, y: 55, w: 310, h: 375, color: "#15803d" }
+        ],
+        variants: [
+          { id: "create", label: "Create & Toggle Rule", activeEdges: ["sch-bld", "bld-post", "post-dyn", "dyn-flt"], stats: ["405", "false", "201", "Dynamic", "Filtered"] },
+          { id: "delete", label: "Delete Custom Rule", activeEdges: ["sch-bld", "bld-del", "put-lock"], stats: ["405", "Confirm", "200", "Reloaded", "Synced"] }
+        ],
+        nodes: [
+          { id: "sch", group: "UI & API", label: "Rule Schema API", badge: "/api/rules/schema", x: 150, y: 155, color: "#0f766e", role: "Typed Contract", pain: "Free-text rule forms let analysts enter invalid field names or incompatible operators.", flow: "Serves field_definitions with allowed operators and enum values so the UI renders valid dropdowns.", trace: "api.py: get_rules_schema() -> field_definitions" },
+          { id: "bld", group: "UI & API", label: "Typed Rule Builder", badge: "Demo Tour Pop-Up", x: 430, y: 155, color: "#1d4ed8", role: "Authoring UI", pain: "Analysts need guided rule creation without editing raw YAML files by hand.", flow: "Populates typed dropdowns (demonstrated literally in Demo Tour with RU/BY Outbound Wire Check) and defaults enabled: false.", trace: "static/index.html -> Create Rule modal" },
+          { id: "post", group: "GOVERNANCE", label: "Create & Toggle API", badge: "enabled: false->true", x: 710, y: 155, color: "#0369a1", role: "Safe Activation", pain: "Enabling unreviewed rules immediately in production risks noisy false-positive floods.", flow: "POST /api/rules appends with enabled: false; PATCH /api/rules/{id}/toggle activates and reloads AMLEngine.", trace: "api.py: create_rule() + toggle_rule()" },
+          { id: "put", group: "GOVERNANCE", label: "Direct Edit Lock", badge: "PUT → 405", x: 150, y: 345, color: "#b91c1c", role: "Immutability", pain: "In-place threshold edits overwrite the logic behind historical examiner alerts.", flow: "PUT /api/rules/{id} returns HTTP 405 Method Not Allowed; rules stay immutable once written.", trace: "api.py: reject_rule_update() -> 405" },
+          { id: "del", group: "GOVERNANCE", label: "Delete Rule Modal", badge: "DELETE /rules/{id}", x: 430, y: 345, color: "#b45309", role: "Safe Removal", pain: "Accidental clicks could remove active compliance rules without confirmation.", flow: "Confirmation modal sends DELETE /api/rules/{id}, updates config/rules.yaml, and reloads AMLEngine.", trace: "api.py: delete_rule() + static/index.html modal" },
+          { id: "dyn", group: "ENGINE & SQL", label: "Dynamic Rule Seeder", badge: "dataset_generator", x: 1015, y: 155, color: "#15803d", role: "Synthetic Match", pain: "Custom rules added during a demo produce zero alerts if the synthetic generator only emits baseline patterns.", flow: "Reads enabled custom rules from config/rules.yaml and synthesizes deterministic matching transactions.", trace: "dataset_generator.py: _build_custom_rule_rows()" },
+          { id: "flt", group: "UI & API", label: "Cascading Queue Filter", badge: "/cases?rule_id=", x: 1015, y: 345, color: "#6d28d9", role: "Triage View", pain: "Analysts testing a new rule cannot isolate its cases inside a mixed queue.", flow: "Renders rule badges per case and cascades #filter-rule dropdown selection to GET /cases?rule_id=...", trace: "static/index.html -> #filter-rule + rule badges" }
+        ],
+        edges: [
+          { id: "sch-bld", from: "sch", to: "bld", label: "typed fields" },
+          { id: "bld-post", from: "bld", to: "post", label: "POST /api/rules" },
+          { id: "post-dyn", from: "post", to: "dyn", label: "enabled: true" },
+          { id: "dyn-flt", from: "dyn", to: "flt", label: "matched cases" },
+          { id: "bld-del", from: "bld", to: "del", label: "confirm modal", warn: true },
+          { id: "put-lock", from: "put", to: "del", label: "405 immutable", warn: true }
+        ],
+        telemetryLabels: [
+          ["PUT MUTATION", "Blocked (405)"],
+          ["NEW RULE DEFAULT", "Disabled first"],
+          ["CREATE STATUS", "Validated YAML"],
+          ["CUSTOM SEED", "Auto-generated"],
+          ["CASE QUEUE", "Rule-filtered"]
+        ]
+      },
+      icm: {
+        title: "ICM Context Routing & Live-Change Loop",
+        summary: "Illustrates how AGENTS.md -> CONTEXT.md -> docs/decisions/ keeps changes bounded and verified during feature-branch TDD.",
+        defaultView: { x: 0, y: 20, w: 1120, h: 430 },
+        variants: [
+          { id: "build", label: "Feature-Branch TDD", activeEdges: ["l0-l1", "l1-l3", "l3-red", "red-grn"], stats: ["3", "0", "1–2", "100%", "PASS"] }
+        ],
+        nodes: [
+          { id: "l0", group: "GOVERNANCE", label: "AGENTS.md (L0)", badge: "Entry Router", x: 130, y: 230, color: "#1c1917", role: "Routing", pain: "Loading an entire repository bloats AI context and causes silent drift.", flow: "Points agents strictly to target contracts and blocks loading _archive/ or external/.", trace: "AGENTS.md -> route by task" },
+          { id: "l1", group: "GOVERNANCE", label: "CONTEXT.md (L1)", badge: "Module Boundaries", x: 410, y: 230, color: "#0369a1", role: "Contracts", pain: "Without explicit isolation rules, AI mixes SQL into ruleset.py or routes into engine.py.", flow: "Locks Owns / Isolated From boundaries across aml/db.py, normalize.py, ruleset.py, engine.py, and api.py.", trace: "CONTEXT.md -> Module Boundaries table" },
+          { id: "l3", group: "GOVERNANCE", label: "docs/ + ADRs (L3)", badge: "ADR-001..003", x: 690, y: 230, color: "#6d28d9", role: "Decisions", pain: "Reviewers ask why SQLite + RLock, zero-build HTML, and rolling SQL windows were chosen.", flow: "Loads ADR-001, ADR-002, or ADR-003 only when needed.", trace: "docs/decisions/ADR-001..003" },
+          { id: "red", group: "ENGINE & SQL", label: "Red Boundary Test", badge: "pytest -v (Red)", x: 980, y: 135, color: "#b91c1c", role: "Proof First", pain: "Coding before clarifying exact cutoffs causes off-by-one bugs.", flow: "Writes failing DAMP test at exact boundary ($10,000 CTR, naive TZ, CLOSED lock) before editing code.", trace: "git checkout -b feat/<slug> -> Red" },
+          { id: "grn", group: "ENGINE & SQL", label: "Thin Slice + Merge", badge: "Green → Review", x: 980, y: 325, color: "#15803d", role: "Ship Safe", pain: "Big edits break existing v1 tests and leave dead code behind.", flow: "Implements minimal code, runs 5-axis subagent review + simplification gate, and merges --no-ff.", trace: "pytest -v -> run_all.py -> --no-ff merge" }
+        ],
+        edges: [
+          { id: "l0-l1", from: "l0", to: "l1", label: "route task" },
+          { id: "l1-l3", from: "l1", to: "l3", label: "on-demand ADR" },
+          { id: "l3-red", from: "l3", to: "red", label: "cutoff spec", labelT: 0.5 },
+          { id: "red-grn", from: "red", to: "grn", label: "TDD + review" }
+        ],
+        telemetryLabels: [
+          ["ICM LAYERS", "L0 / L1 / L3"],
+          ["ARCHIVE LEAKS", "Isolated"],
+          ["LIVE SLICES", "Micro-sliced"],
+          ["TEST PASS RATE", "Boundary-proven"],
+          ["REVIEW GATE", "5-axis + simplify"]
+        ]
+      }
+    };
 
-    const ROUTES = [
-      ["GET /", "Serves static/index.html BSA Analyst Console", "200 HTML"],
-      ["GET /overview", "Returns has_run, KPI counts, active ruleset version & SHA-256 hash", "200 JSON"],
-      ["POST /ingest & /ingest/synthetic", "Ingests JSON batch or 5,000-row synthetic baseline", "200 JSON"],
-      ["POST /api/reset", "Clears runtime tables while preserving config/rules.yaml", "200 JSON"],
-      ["GET /quarantine", "Lists malformed rows ordered newest-first", "200 JSON"],
-      ["GET /rules & /api/rules/schema", "Returns YAML audit text, ruleset_hash, and typed field_definitions", "200 JSON"],
-      ["POST /api/rules", "Validates and appends immutable rule to config/rules.yaml", "201 / 400"],
-      ["PATCH /api/rules/{rule_id}/toggle", "Toggles enabled flag and reloads AMLEngine", "200 / 404"],
-      ["PUT /api/rules/{rule_id}", "Rejected: rules are immutable in v1", "405 Method Not Allowed"],
-      ["GET /cases & /cases/{case_id}", "Severity-ranked queue and full dossier with contributing_transactions", "200 / 404 CaseNotFound"],
-      ["PATCH /cases/{case_id}", "Updates status, assignee, disposition, and notes", "200 / 400 / 404"]
-    ];
+    const viz = {
+      scenario: "dataflow",
+      variantIdx: 0,
+      selectedNodeId: "norm",
+      playing: true,
+      speed: 1,
+      mode: "3d",
+      clock: 0,
+      showTrace: false,
+      inspectorCollapsed: false,
+      viewBox: { x: 0, y: 0, w: 900, h: 500 }
+    };
 
-    const SCENARIOS = [
-      { title: "Cash Structuring (STRUCTURING)", badge: "HIGH", detail: "3+ cash deposits ($8,000-$9,999) within [T - 5d, T]. Exact $10,000 CTR deposits are excluded by amount < 10000." },
-      { title: "High-Risk Jurisdiction (HIGH_RISK_JURISDICTION)", badge: "CRITICAL", detail: "Country in [IR, KP, SY, MM] with amount >= $1,000. Multi-typology customers escalate one shared case to CRITICAL." },
-      { title: "Quarantine & Replay Idempotency", badge: "0 Dupes", detail: "28 malformed rows go to quarantined_transactions without stopping valid rows. Replaying the 5,000-row batch creates 0 duplicate alerts." },
-      { title: "Closed Case Invariant", badge: "Audit-Safe", detail: "Closing requires CLOSED_NO_ACTION, SAR_ESCALATED, or FALSE_POSITIVE. New alerts for a CLOSED customer open a fresh case." }
-    ];
+    function currentScenario() { return SCENARIOS[viz.scenario]; }
+    function currentVariant() { return currentScenario().variants[viz.variantIdx] || currentScenario().variants[0]; }
 
-    let activeStage = 0;
-    function renderPipeline() {
-      document.getElementById("stage-cards").innerHTML = STAGES.map((s, i) => `
-        <button class="stage-btn ${activeStage === i ? "active" : ""}" data-s="${i}">
-          <div style="font-weight:700;margin-bottom:6px;">${s.title}</div>
-          <span class="badge">${s.module}</span>
-        </button>
-      `).join("");
-      const cur = STAGES[activeStage];
-      document.getElementById("stage-detail").innerHTML = `
-        <h3 style="margin:0 0 6px;">${cur.title}</h3>
-        <p style="margin:0 0 8px;color:var(--text-secondary);">${cur.summary}</p>
-        <div class="mono" style="color:var(--blue);">${cur.contract}</div>
-        <pre>${cur.code}</pre>
-      `;
-      document.querySelectorAll("[data-s]").forEach(b => b.addEventListener("click", () => { activeStage = Number(b.dataset.s); renderPipeline(); }));
+    function applyViewBox() {
+      const svg = document.getElementById("stage-svg");
+      const vb = viz.viewBox;
+      svg.setAttribute("viewBox", `${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`);
+      const baseW = currentScenario().defaultView.w;
+      const pct = Math.round((baseW / vb.w) * 100);
+      document.getElementById("zoom-readout").textContent = `${pct}%`;
     }
 
-    document.getElementById("schema-cards").innerHTML = TABLES.map(t => `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <strong class="mono">${t.name}</strong>
-          <span class="badge badge-blue">${t.pk}</span>
+    function fitCanvas() {
+      const def = currentScenario().defaultView;
+      viz.viewBox = { ...def };
+      applyViewBox();
+    }
+
+    function zoomBy(factor, clientX, clientY) {
+      const svg = document.getElementById("stage-svg");
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const baseW = currentScenario().defaultView.w;
+      const newW = Math.min(baseW * 2.2, Math.max(baseW * 0.4, viz.viewBox.w * factor));
+      const newH = newW * (viz.viewBox.h / viz.viewBox.w);
+      const rx = clientX !== undefined ? (clientX - rect.left) / rect.width : 0.5;
+      const ry = clientY !== undefined ? (clientY - rect.top) / rect.height : 0.5;
+      viz.viewBox.x += (viz.viewBox.w - newW) * rx;
+      viz.viewBox.y += (viz.viewBox.h - newH) * ry;
+      viz.viewBox.w = newW;
+      viz.viewBox.h = newH;
+      applyViewBox();
+    }
+
+    function renderPalette() {
+      const sc = currentScenario();
+      const activeIds = new Set(sc.nodes.map(n => n.id));
+      const groups = {};
+      sc.nodes.forEach(n => { (groups[n.group] = groups[n.group] || []).push(n); });
+      document.getElementById("palette-rail").innerHTML = Object.entries(groups).map(([g, items]) => `
+        <div class="pal-group">
+          <div class="pal-head">${g}</div>
+          ${items.map(n => `
+            <div class="pal-item ${n.id === viz.selectedNodeId ? "active" : ""}" data-pal-node="${n.id}">
+              <span>${n.label}</span>
+              <span class="pal-dot" style="background:${activeIds.has(n.id) ? n.color : "#ccc"}"></span>
+            </div>`).join("")}
         </div>
-        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">Index: <span class="mono">${t.idx}</span></div>
-        <div class="mono" style="font-size:12px;">${t.cols}</div>
-      </div>
-    `).join("");
+      `).join("");
+      document.querySelectorAll("[data-pal-node]").forEach(el => {
+        el.addEventListener("click", () => { viz.selectedNodeId = el.dataset.palNode; renderAll(); });
+      });
+    }
 
-    document.getElementById("api-rows").innerHTML = ROUTES.map(r => `
-      <tr><td class="mono"><strong>${r[0]}</strong></td><td>${r[1]}</td><td class="mono">${r[2]}</td></tr>
-    `).join("");
+    function renderVariants() {
+      const sc = currentScenario();
+      document.getElementById("variant-bar").innerHTML = `
+        <div class="pill-group">
+          ${sc.variants.map((v, i) => `<button type="button" class="pill-btn ${i === viz.variantIdx ? "active" : ""}" data-var="${i}">${v.label}</button>`).join("")}
+        </div>`;
+      document.querySelectorAll("[data-var]").forEach(b => {
+        b.addEventListener("click", () => { viz.variantIdx = Number(b.dataset.var); renderAll(); });
+      });
+    }
 
-    document.getElementById("scenario-cards").innerHTML = SCENARIOS.map(sc => `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <strong>${sc.title}</strong>
-          <span class="badge badge-green">${sc.badge}</span>
+    function renderCanvas() {
+      const sc = currentScenario();
+      const vr = currentVariant();
+      const activeSet = new Set(vr.activeEdges);
+      const nodeMap = Object.fromEntries(sc.nodes.map(n => [n.id, n]));
+
+      const boundariesSvg = (sc.boundaries || []).map(b => `
+        <g>
+          <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="14" fill="${b.color}" fill-opacity="0.03" stroke="${b.color}" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="6 4" />
+          <text x="${b.x + 12}" y="${b.y + 18}" font-size="10.5" font-weight="700" fill="${b.color}" letter-spacing="0.03em">${b.label.toUpperCase()}</text>
+        </g>`).join("");
+
+      const edgesSvg = sc.edges.map(e => {
+        const a = nodeMap[e.from];
+        const b = nodeMap[e.to];
+        const active = activeSet.has(e.id);
+        const cls = active ? (e.warn ? "edge-line warn-flow" : "edge-line active-flow") : "edge-line";
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const c = e.curve || 0;
+        const cx = (a.x + b.x) / 2 + nx * c;
+        const cy = (a.y + b.y) / 2 + ny * c;
+        const path = c ? `M ${a.x} ${a.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x} ${b.y}` : `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
+        const t = e.labelT || 0.5;
+        const mt = 1 - t;
+        const mx = c ? (mt * mt * a.x + 2 * mt * t * cx + t * t * b.x) : (a.x + dx * t);
+        const my = c ? (mt * mt * a.y + 2 * mt * t * cy + t * t * b.y) : (a.y + dy * t);
+        const lblW = e.label ? Math.max(48, e.label.length * 5.8 + 14) : 0;
+        const labelPill = e.label ? `
+          <g opacity="${active ? 1 : 0.78}">
+            <rect x="${mx - lblW / 2}" y="${my - 9}" width="${lblW}" height="17" rx="8.5" fill="#faf7f2" stroke="${active ? (e.warn ? "#b45309" : "#d5cbb8") : "#e6dfd3"}" stroke-width="1" />
+            <text x="${mx}" y="${my + 3}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="9" font-weight="600" fill="${active ? "#1c1917" : "#78716c"}">${e.label}</text>
+          </g>` : "";
+        const packet = active && viz.playing ? `
+          <circle r="4.5" fill="${e.warn ? "#b45309" : "#1c1917"}">
+            <animateMotion dur="${(2.2 / viz.speed).toFixed(2)}s" repeatCount="indefinite" path="${path}" />
+          </circle>` : "";
+        return `<path d="${path}" class="${cls}" />${packet}${labelPill}`;
+      }).join("");
+
+      const nodesSvg = sc.nodes.map(n => {
+        const selected = n.id === viz.selectedNodeId;
+        const iso = viz.mode === "3d";
+        const box = iso
+          ? `<polygon points="${n.x - 54},${n.y + 8} ${n.x},${n.y - 22} ${n.x + 54},${n.y + 8} ${n.x},${n.y + 38}" fill="#ffffff" stroke="${selected ? n.color : "#d5cbb8"}" stroke-width="${selected ? 2.4 : 1.3}" />
+             <polygon points="${n.x - 54},${n.y + 8} ${n.x},${n.y + 38} ${n.x},${n.y + 50} ${n.x - 54},${n.y + 20}" fill="#efeae0" stroke="#d5cbb8" stroke-width="1" />
+             <polygon points="${n.x + 54},${n.y + 8} ${n.x},${n.y + 38} ${n.x},${n.y + 50} ${n.x + 54},${n.y + 20}" fill="#e6dfd3" stroke="#d5cbb8" stroke-width="1" />`
+          : `<rect x="${n.x - 62}" y="${n.y - 24}" width="124" height="50" rx="10" fill="#ffffff" stroke="${selected ? n.color : "#d5cbb8"}" stroke-width="${selected ? 2.4 : 1.3}" />`;
+        const pillW = Math.max(118, n.label.length * 6.5 + 26);
+        return `<g class="node-group" data-node-id="${n.id}">
+          <g class="node-hit">${box}</g>
+          <rect x="${n.x - pillW / 2}" y="${n.y - 46}" width="${pillW}" height="22" rx="11" fill="#ffffff" stroke="#e6dfd3" />
+          <circle cx="${n.x - pillW / 2 + 12}" cy="${n.y - 35}" r="3.5" fill="${n.color}" />
+          <text x="${n.x - pillW / 2 + 20}" y="${n.y - 31}" font-size="11" font-weight="700" fill="#1c1917">${n.label}</text>
+          <text x="${n.x}" y="${n.y + (iso ? 12 : 7)}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10" fill="#57534e">${n.badge}</text>
+        </g>`;
+      }).join("");
+
+      document.getElementById("stage-svg").innerHTML = `${boundariesSvg}${edgesSvg}${nodesSvg}`;
+      applyViewBox();
+    }
+
+    function renderInspector() {
+      const sc = currentScenario();
+      const node = sc.nodes.find(n => n.id === viz.selectedNodeId) || sc.nodes[0];
+      viz.selectedNodeId = node.id;
+      const pts = [18, 22, 19, 25, 21, 24, 20, 26].map((v, i) => `${i * 36},${34 - v}`).join(" ");
+      const scopeHtml = SCOPE_CARDS.map(c => `
+        <div class="scope-card">
+          <div class="scope-card-head"><span class="scope-dot" style="background:${c.color}"></span><span>${c.title}</span></div>
+          <ul>${c.items.map(it => `<li>${it}</li>`).join("")}</ul>
+        </div>`).join("");
+
+      document.getElementById("inspector-card").innerHTML = `
+        <div class="insp-kicker">${node.role} · ${sc.title}</div>
+        <div class="insp-title">${node.label}</div>
+        <p class="insp-desc"><strong>Problem solved:</strong> ${node.pain}</p>
+        <p class="insp-desc"><strong>How data moves:</strong> ${node.flow}</p>
+        <div class="mini-chart-box">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-muted);margin-bottom:4px">
+            <span>THROUGHPUT / HEALTH</span><span class="mono">${node.badge}</span>
+          </div>
+          <svg viewBox="0 0 260 32" style="width:100%;height:28px">
+            <polyline fill="none" stroke="${node.color}" stroke-width="2" points="${pts}" />
+          </svg>
         </div>
-        <p style="margin:0;color:var(--text-secondary);">${sc.detail}</p>
-      </div>
-    `).join("");
+        <button type="button" class="btn" id="btn-toggle-trace" style="width:100%;text-align:left">
+          ${viz.showTrace ? "▾ Hide Code & Contract Trace" : "▸ Text & Code Trace"}
+        </button>
+        ${viz.showTrace ? `<div class="trace-box">${node.trace}</div>` : ""}
+        <div class="scope-cards">
+          <div class="pal-head" style="margin-bottom:0">Architecture Scope &amp; Boundaries</div>
+          ${scopeHtml}
+        </div>`;
+      document.getElementById("btn-toggle-trace").addEventListener("click", () => {
+        viz.showTrace = !viz.showTrace;
+        renderInspector();
+      });
+    }
 
-    document.querySelectorAll("#view-tabs .pill-btn").forEach(btn => {
+    function renderTelemetry() {
+      const sc = currentScenario();
+      const vr = currentVariant();
+      const labels = vr.telemetryLabels || sc.telemetryLabels;
+      document.getElementById("telemetry-strip").innerHTML = labels.map(([lbl, sub], i) => `
+        <div class="tel-card">
+          <div class="tel-label">${lbl}</div>
+          <div class="tel-val">${vr.stats[i]}</div>
+          <div class="tel-sub">${sub}</div>
+        </div>`).join("");
+    }
+
+    function renderAll() {
+      renderPalette();
+      renderVariants();
+      renderCanvas();
+      renderInspector();
+      renderTelemetry();
+    }
+
+    (function initPanZoom() {
+      const svg = document.getElementById("stage-svg");
+      let dragging = false;
+      let moved = false;
+      let startClient = { x: 0, y: 0 };
+      let startVB = { x: 0, y: 0 };
+
+      svg.addEventListener("pointerdown", e => {
+        if (e.button !== 0) return;
+        dragging = true;
+        moved = false;
+        startClient = { x: e.clientX, y: e.clientY };
+        startVB = { x: viz.viewBox.x, y: viz.viewBox.y };
+      });
+
+      svg.addEventListener("pointermove", e => {
+        if (!dragging) return;
+        const dx = e.clientX - startClient.x;
+        const dy = e.clientY - startClient.y;
+        if (!moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+          moved = true;
+          svg.classList.add("panning");
+          svg.setPointerCapture(e.pointerId);
+        }
+        if (!moved) return;
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        viz.viewBox.x = startVB.x - dx * (viz.viewBox.w / rect.width);
+        viz.viewBox.y = startVB.y - dy * (viz.viewBox.h / rect.height);
+        applyViewBox();
+      });
+
+      svg.addEventListener("pointerup", e => {
+        if (!dragging) return;
+        dragging = false;
+        svg.classList.remove("panning");
+        if (svg.hasPointerCapture(e.pointerId)) {
+          svg.releasePointerCapture(e.pointerId);
+        }
+        if (!moved) {
+          const hit = (e.target && e.target.closest ? e.target.closest("[data-node-id]") : null)
+            || document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-node-id]");
+          if (hit) {
+            viz.selectedNodeId = hit.dataset.nodeId;
+            renderAll();
+          }
+        }
+      });
+
+      svg.addEventListener("wheel", e => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 0.88 : 1.14;
+        zoomBy(factor, e.clientX, e.clientY);
+      }, { passive: false });
+    })();
+
+    document.getElementById("btn-zoom-in").addEventListener("click", () => zoomBy(0.82));
+    document.getElementById("btn-zoom-out").addEventListener("click", () => zoomBy(1.22));
+    document.getElementById("btn-zoom-fit").addEventListener("click", fitCanvas);
+
+    document.getElementById("btn-toggle-inspector").addEventListener("click", e => {
+      viz.inspectorCollapsed = !viz.inspectorCollapsed;
+      document.getElementById("workspace-grid").classList.toggle("inspector-collapsed", viz.inspectorCollapsed);
+      e.target.textContent = viz.inspectorCollapsed ? "Show Panel" : "Hide Panel";
+    });
+
+    document.querySelectorAll("[data-scenario]").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#view-tabs .pill-btn").forEach(b => b.classList.toggle("active", b === btn));
-        ["pipeline", "schema", "api", "scenarios"].forEach(v => {
-          document.getElementById("view-" + v).classList.toggle("hidden", v !== btn.dataset.view);
-        });
+        viz.scenario = btn.dataset.scenario;
+        viz.variantIdx = 0;
+        viz.selectedNodeId = SCENARIOS[viz.scenario].nodes[0].id;
+        document.querySelectorAll("[data-scenario]").forEach(b => b.classList.toggle("active", b === btn));
+        fitCanvas();
+        renderAll();
+      });
+    });
+    document.getElementById("btn-play").addEventListener("click", e => {
+      viz.playing = !viz.playing;
+      e.target.textContent = viz.playing ? "Pause" : "Play";
+      renderCanvas();
+    });
+    document.getElementById("btn-restart").addEventListener("click", () => {
+      viz.clock = 0;
+      viz.playing = true;
+      document.getElementById("btn-play").textContent = "Pause";
+      renderAll();
+    });
+    document.querySelectorAll("[data-speed]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        viz.speed = Number(btn.dataset.speed);
+        document.querySelectorAll("[data-speed]").forEach(b => b.classList.toggle("active", b === btn));
+        renderCanvas();
+      });
+    });
+    document.querySelectorAll("[data-mode]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        viz.mode = btn.dataset.mode;
+        document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("active", b === btn));
+        renderCanvas();
       });
     });
 
-    renderPipeline();
+    setInterval(() => {
+      if (viz.playing) {
+        viz.clock += 0.1 * viz.speed;
+        document.getElementById("clock-readout").textContent = viz.clock.toFixed(1) + "s";
+      }
+    }, 100);
+
+    async function syncLiveTelemetry() {
+      if (!window.location.protocol.startsWith("http")) return;
+      try {
+        const [ovRes, rulesRes] = await Promise.all([fetch("/overview"), fetch("/rules")]);
+        if (!ovRes.ok || !rulesRes.ok) return;
+        const ov = await ovRes.json();
+        const rulesData = await rulesRes.json();
+        const rules = rulesData.ruleset || [];
+        const baselineIds = new Set(["RULE_STRUCTURING_5D", "RULE_HIGH_RISK_JURISDICTION"]);
+        const coreActive = rules.filter(r => baselineIds.has(r.id) && r.enabled !== false).length;
+        const customActive = rules.filter(r => !baselineIds.has(r.id) && r.enabled !== false).length;
+        const activeLabel = customActive > 0 ? `${coreActive}+${customActive}` : String(coreActive);
+
+        const v1 = SCENARIOS.arch.variants[0];
+        v1.stats = ov.has_run
+          ? [activeLabel, String(ov.active_cases), String(ov.alerts_generated), "5 tables", String(ov.quarantined_count)]
+          : [activeLabel, "—", "—", "5 tables", "—"];
+
+        const yamlNode = SCENARIOS.arch.nodes.find(n => n.id === "yaml");
+        if (yamlNode) {
+          yamlNode.trace = `config/rules.yaml (${rules.length} rules)`;
+        }
+        renderAll();
+      } catch (_) {
+        // Keep static fallback metrics when opened offline via file://.
+      }
+    }
+    window.syncLiveTelemetry = syncLiveTelemetry;
+
+    fitCanvas();
+    renderAll();
+    syncLiveTelemetry();
   </script>
 </body>
 </html>

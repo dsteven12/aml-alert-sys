@@ -19,6 +19,7 @@ from aml.engine import AMLEngine, CaseNotFound
 from aml.ruleset import VALID_SEVERITIES, validate_ruleset
 
 STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
+SYSTEM_VISUALS = Path(__file__).parent / "docs" / "system-visuals.html"
 
 COUNTRY_LABELS = {
     "IR": "Iran (IR)",
@@ -322,6 +323,12 @@ def create_app(
         if STATIC_INDEX.exists():
             return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
         return HTMLResponse("<html><body><h1>BSA AML Analyst Console</h1></body></html>")
+
+    @app.get("/system-visuals", include_in_schema=False)
+    def serve_system_visuals() -> HTMLResponse:
+        if SYSTEM_VISUALS.exists():
+            return HTMLResponse(SYSTEM_VISUALS.read_text(encoding="utf-8"))
+        return HTMLResponse("<html><body><h1>System Visuals Not Found</h1></body></html>", status_code=404)
 
     @app.get("/overview")
     def get_overview() -> dict[str, Any]:
