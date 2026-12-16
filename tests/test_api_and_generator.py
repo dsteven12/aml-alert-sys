@@ -415,6 +415,24 @@ def test_api_rejects_reopening_closed_case_with_400(client) -> None:
     assert "cannot be reopened" in html
 
 
+def test_api_serves_system_visuals_and_console_embeds_architecture_tab(client) -> None:
+    """Verify GET /system-visuals serves live-syncing visuals and UI embeds it under Pipeline Flow."""
+    test_client, _ = client
+
+    vis_res = test_client.get("/system-visuals")
+    assert vis_res.status_code == 200
+    assert "text/html" in vis_res.headers["content-type"]
+    vis_html = vis_res.text
+    assert "syncLiveTelemetry" in vis_html
+    assert "Seed 42" in vis_html
+    assert "Seed 202605" not in vis_html
+    assert "BATCH ROWS" in vis_html
+
+    console_html = test_client.get("/").text
+    assert "Pipeline Flow &amp; Architecture" in console_html
+    assert 'src="/system-visuals"' in console_html
+
+
 def test_api_transactions_filters_in_case_and_no_alerts_with_pagination(client) -> None:
     """Verify GET /transactions filters all, in_case, no_alerts, and search with pagination."""
     test_client, _ = client
