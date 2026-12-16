@@ -441,6 +441,7 @@ def test_ui_full_width_and_collapsible_sidebars(client) -> None:
     assert "btn-toggle-sidebar" in console_html
     assert ".sidebar.collapsed" in console_html
     assert "max-width: 1360px" not in console_html
+    assert "height:86vh" in console_html
 
     vis_html = test_client.get("/system-visuals").text
     assert "btn-toggle-palette" in vis_html
