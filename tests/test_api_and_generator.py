@@ -445,6 +445,9 @@ def test_ui_full_width_and_collapsible_sidebars(client) -> None:
     vis_html = test_client.get("/system-visuals").text
     assert "btn-toggle-palette" in vis_html
     assert "palette-collapsed" in vis_html
+    assert "Hide Left" in vis_html
+    assert "Hide Right" in vis_html
+    assert ".workspace.inspector-collapsed .inspector" in vis_html
 
 
 def test_api_transactions_filters_in_case_and_no_alerts_with_pagination(client) -> None:
