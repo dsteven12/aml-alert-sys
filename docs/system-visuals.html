@@ -87,6 +87,7 @@
       overflow: hidden;
     }
     .workspace.inspector-collapsed { grid-template-columns: 205px 1fr 0px; }
+    .workspace.inspector-collapsed .inspector { padding: 0; border-left: none; overflow: hidden; }
     .workspace.palette-collapsed { grid-template-columns: 0px 1fr 340px; }
     .workspace.palette-collapsed.inspector-collapsed { grid-template-columns: 0px 1fr 0px; }
     .workspace.palette-collapsed .palette { padding: 0; border-right: none; overflow: hidden; }
@@ -287,8 +288,8 @@
               <button type="button" class="zoom-btn" id="btn-zoom-in" title="Zoom in">+</button>
               <button type="button" class="zoom-btn" id="btn-zoom-fit" title="Reset view">Fit</button>
             </div>
-            <button type="button" class="btn" id="btn-toggle-palette" title="Toggle component list">Hide Nav</button>
-            <button type="button" class="btn" id="btn-toggle-inspector" title="Toggle details panel">Hide Panel</button>
+            <button type="button" class="btn" id="btn-toggle-palette" title="Toggle left component panel">Hide Left</button>
+            <button type="button" class="btn" id="btn-toggle-inspector" title="Toggle right details panel">Hide Right</button>
           </div>
         </div>
         <svg id="stage-svg" class="svg-stage" viewBox="0 0 920 520" preserveAspectRatio="xMidYMid meet"></svg>
@@ -751,13 +752,15 @@
     document.getElementById("btn-toggle-palette").addEventListener("click", e => {
       viz.paletteCollapsed = !viz.paletteCollapsed;
       document.getElementById("workspace-grid").classList.toggle("palette-collapsed", viz.paletteCollapsed);
-      e.target.textContent = viz.paletteCollapsed ? "Show Nav" : "Hide Nav";
+      e.target.textContent = viz.paletteCollapsed ? "Show Left" : "Hide Left";
+      fitCanvas();
     });
 
     document.getElementById("btn-toggle-inspector").addEventListener("click", e => {
       viz.inspectorCollapsed = !viz.inspectorCollapsed;
       document.getElementById("workspace-grid").classList.toggle("inspector-collapsed", viz.inspectorCollapsed);
-      e.target.textContent = viz.inspectorCollapsed ? "Show Panel" : "Hide Panel";
+      e.target.textContent = viz.inspectorCollapsed ? "Show Right" : "Hide Right";
+      fitCanvas();
     });
 
     document.querySelectorAll("[data-scenario]").forEach(btn => {
