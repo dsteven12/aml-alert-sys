@@ -432,3 +432,86 @@ class AMLEngine:
                 self.rules_path = Path(rules_path)
             if self.rules_path is not None:
                 self.ruleset, self.ruleset_hash = load_ruleset(self.rules_path)
+
+    def backtest(self, rule_ids: list[str] | None = None) -> dict[str, Any]:
+        """Simulate selected rules against stored transactions without mutating database state.
+
+        Reads existing transactions and alerts under self.lock and returns hit counts and regression deltas.
+        """
+        with self.lock:
+            all_rules = (self.ruleset or {}).get("rules", [])
+            aggregates = (self.ruleset or {}).get("aggregates", {})
+
+            # 1. Resolve which rules to simulate (default all; empty list selects none).
+            if rule_ids is None:
+                selected_rules = list(all_rules)
+            else:
+                selected_set = set(rule_ids)
+                selected_rules = [r for r in all_rules if r["id"] in selected_set]
+
+            # 2. Load stored transactions and existing alerts for read-only regression comparison.
+            tx_rows = [
+                dict(r)
+                for r in self.conn.execute(
+                    "SELECT * FROM transactions ORDER BY timestamp ASC, tx_id ASC"
+                ).fetchall()
+            ]
+            selected_ids = [r["id"] for r in selected_rules]
+            existing_pairs: set[tuple[str, str]] = set()
+            if selected_ids:
+                placeholders = ",".join("?" for _ in selected_ids)
+                for row in self.conn.execute(
+                    f"SELECT rule_id, tx_id FROM alerts WHERE rule_id IN ({placeholders})",
+                    selected_ids,
+                ).fetchall():
+                    existing_pairs.add((row["rule_id"], row["tx_id"]))
+
+            # 3. Evaluate selected rules without short-circuiting and compute regression deltas.
+            hits: list[dict[str, Any]] = []
+            simulated_pairs: set[tuple[str, str]] = set()
+            for tx in tx_rows:
+                evaluated_metrics = {
+                    agg_name: self.compute_aggregate(tx, agg_def)[0]
+                    for agg_name, agg_def in aggregates.items()
+                }
+                context = {**tx, **evaluated_metrics}
+                for rule in selected_rules:
+                    fired, condition_results = evaluate_rule(rule, context)
+                    if not fired:
+                        continue
+                    pair = (rule["id"], tx["tx_id"])
+                    simulated_pairs.add(pair)
+                    hits.append(
+                        {
+                            "rule_id": rule["id"],
+                            "rule_name": rule.get("name", rule["id"]),
+                            "typology": rule.get("typology", rule["id"]),
+                            "severity": rule["severity"],
+                            "tx_id": tx["tx_id"],
+                            "customer_id": tx["customer_id"],
+                            "timestamp": tx["timestamp"],
+                            "amount": tx["amount"],
+                            "status": "EXISTING_ALERT" if pair in existing_pairs else "NEW_SIMULATED",
+                            "condition_results": condition_results,
+                        }
+                    )
+
+            matched_hits = len(simulated_pairs & existing_pairs)
+            new_hits = len(simulated_pairs - existing_pairs)
+            dropped_hits = len(existing_pairs - simulated_pairs)
+            affected_customers = len({h["customer_id"] for h in hits})
+            flagged_volume = float(sum(h["amount"] for h in hits))
+
+            return {
+                "has_run": len(tx_rows) > 0,
+                "transactions_scanned": len(tx_rows),
+                "selected_rule_ids": selected_ids,
+                "simulated_hits": len(hits),
+                "existing_alerts": len(existing_pairs),
+                "matched_hits": matched_hits,
+                "new_hits": new_hits,
+                "dropped_hits": dropped_hits,
+                "affected_customers": affected_customers,
+                "flagged_volume": flagged_volume,
+                "hits": hits,
+            }

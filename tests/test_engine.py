@@ -707,3 +707,130 @@ def test_update_case_rejects_reopening_or_modifying_closed_case() -> None:
     with pytest.raises(ValueError, match="Closed cases"):
         engine.update_case(case_id, status="OPEN")
     engine.close()
+
+
+def test_backtest_simulates_disabled_rule_on_history_without_mutating_db(tmp_path) -> None:
+    """Verify backtest simulates a disabled rule on stored transactions without DB writes."""
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(
+        """version: "1.0.0"
+aggregates: {}
+rules:
+  - id: "RULE_BASE_IR"
+    name: "Base IR Rule"
+    typology: "HIGH_RISK_JURISDICTION"
+    severity: "CRITICAL"
+    enabled: true
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "country"
+        op: "=="
+        value: "IR"
+      - field: "amount"
+        op: ">="
+        value: 1000
+  - id: "RULE_DRAFT_RU"
+    name: "Draft RU Wire"
+    typology: "HIGH_RISK_JURISDICTION"
+    severity: "HIGH"
+    enabled: false
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "country"
+        op: "=="
+        value: "RU"
+      - field: "amount"
+        op: ">="
+        value: 5000
+""",
+        encoding="utf-8",
+    )
+    engine = AMLEngine(db_path=":memory:", rules_path=rules_file)
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_BT_1",
+                "customer_id": "CUST_BT_1",
+                "timestamp": "2026-12-10T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 2000.0,
+            },
+            {
+                "tx_id": "TX_BT_2",
+                "customer_id": "CUST_BT_2",
+                "timestamp": "2026-12-11T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "RU",
+                "amount": 6500.0,
+            },
+        ]
+    )
+
+    result = engine.backtest(rule_ids=["RULE_DRAFT_RU"])
+
+    assert result["transactions_scanned"] == 2
+    assert result["simulated_hits"] == 1
+    assert result["new_hits"] == 1
+    assert result["hits"][0]["tx_id"] == "TX_BT_2"
+    assert result["hits"][0]["rule_id"] == "RULE_DRAFT_RU"
+    assert engine.conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 1
+    assert engine.conn.execute("SELECT COUNT(*) FROM cases").fetchone()[0] == 1
+    assert engine.conn.execute("SELECT COUNT(*) FROM ingest_runs").fetchone()[0] == 1
+    engine.close()
+
+
+def test_backtest_select_none_returns_zero_hits_and_tracks_existing_matches(tmp_path) -> None:
+    """Verify empty rule selection returns 0 hits while existing rule backtest tracks matches."""
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(
+        """version: "1.0.0"
+aggregates: {}
+rules:
+  - id: "RULE_BASE_IR"
+    name: "Base IR Rule"
+    typology: "HIGH_RISK_JURISDICTION"
+    severity: "CRITICAL"
+    enabled: true
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "country"
+        op: "=="
+        value: "IR"
+""",
+        encoding="utf-8",
+    )
+    engine = AMLEngine(db_path=":memory:", rules_path=rules_file)
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_BT_3",
+                "customer_id": "CUST_BT_3",
+                "timestamp": "2026-12-12T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 1500.0,
+            }
+        ]
+    )
+
+    none_result = engine.backtest(rule_ids=[])
+    existing_result = engine.backtest(rule_ids=["RULE_BASE_IR"])
+
+    assert none_result["simulated_hits"] == 0
+    assert none_result["hits"] == []
+    assert existing_result["simulated_hits"] == 1
+    assert existing_result["existing_alerts"] == 1
+    assert existing_result["matched_hits"] == 1
+    assert existing_result["new_hits"] == 0
+    assert existing_result["dropped_hits"] == 0
+    engine.close()
