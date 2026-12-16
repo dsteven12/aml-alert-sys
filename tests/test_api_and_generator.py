@@ -433,6 +433,20 @@ def test_api_serves_system_visuals_and_console_embeds_architecture_tab(client) -
     assert 'src="/system-visuals"' in console_html
 
 
+def test_ui_full_width_and_collapsible_sidebars(client) -> None:
+    """Verify Console uses full width and both Console and Visuals support collapsible sidebars."""
+    test_client, _ = client
+
+    console_html = test_client.get("/").text
+    assert "btn-toggle-sidebar" in console_html
+    assert ".sidebar.collapsed" in console_html
+    assert "max-width: 1360px" not in console_html
+
+    vis_html = test_client.get("/system-visuals").text
+    assert "btn-toggle-palette" in vis_html
+    assert "palette-collapsed" in vis_html
+
+
 def test_api_transactions_filters_in_case_and_no_alerts_with_pagination(client) -> None:
     """Verify GET /transactions filters all, in_case, no_alerts, and search with pagination."""
     test_client, _ = client

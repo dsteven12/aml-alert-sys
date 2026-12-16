@@ -49,6 +49,7 @@
       padding: 20px 14px;
       flex-shrink: 0;
     }
+    .sidebar.collapsed { display: none; }
     .brand { padding: 4px 10px 18px; border-bottom: 1px solid #1e293b; margin-bottom: 14px; }
     .brand-title { font-weight: 700; font-size: 15px; color: #ffffff; }
     .brand-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
@@ -116,7 +117,7 @@
     .btn-primary { background: var(--accent); color: #ffffff; border-color: var(--accent); }
     .btn-primary:hover { background: var(--accent-hover); }
     .btn-sm { padding: 5px 10px; font-size: 12px; }
-    .content { padding: 24px; max-width: 1360px; width: 100%; }
+    .content { padding: 20px 24px; width: 100%; }
     .status-banner {
       background: #eff6ff;
       border: 1px solid #bfdbfe;
@@ -323,7 +324,10 @@
 
   <main class="main">
     <header class="topbar">
-      <div class="breadcrumb"><span>BSA Compliance /</span> <span id="breadcrumb-view" style="color:var(--text);font-weight:600;">Case Queue</span></div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button class="btn btn-sm" id="btn-toggle-sidebar" aria-label="Toggle navigation sidebar" aria-expanded="true">&#9776; Hide Nav</button>
+        <div class="breadcrumb"><span>BSA Compliance /</span> <span id="breadcrumb-view" style="color:var(--text);font-weight:600;">Case Queue</span></div>
+      </div>
       <div class="topbar-actions">
         <button class="btn" id="btn-demo-tour">Demo Tour</button>
         <button class="btn" id="btn-reset-db">Reset DB</button>
@@ -1337,6 +1341,12 @@
     }
 
     // Event bindings
+    document.getElementById("btn-toggle-sidebar").addEventListener("click", (e) => {
+      const sb = document.querySelector(".sidebar");
+      const collapsed = sb.classList.toggle("collapsed");
+      e.currentTarget.textContent = collapsed ? "\u2630 Show Nav" : "\u2630 Hide Nav";
+      e.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+    });
     document.querySelectorAll(".nav-btn").forEach(b => b.addEventListener("click", () => switchView(b.dataset.view)));
     document.querySelectorAll("#case-status-pills .pill").forEach(p => p.addEventListener("click", () => {
       state.statusFilter = p.dataset.status;
