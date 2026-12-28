@@ -957,8 +957,7 @@
     const TERM_LABELS = {
       inbound: "Inbound", outbound: "Outbound", cash_deposit: "Cash", wire: "Wire Transfer (WIRE)",
       ach: "ACH Transfer (ACH)", card: "Card Payment", OPEN: "Open", IN_REVIEW: "In Review",
-      CLOSED: "Closed", CLOSED_NO_ACTION: "Closed — No Action", SAR_ESCALATED: "Escalated — SAR Filing",
-      FALSE_POSITIVE: "False Positive"
+      CLOSED: "Closed", CLOSED_NO_ACTION: "Closed — No Action", SAR_ESCALATED: "Escalated — SAR Filing"
     };
     const TOUR_STEPS = [
       {
@@ -1326,7 +1325,6 @@
               <option value="">Pending decision</option>
               <option value="CLOSED_NO_ACTION" ${d.disposition === "CLOSED_NO_ACTION" ? "selected" : ""}>Closed — No Action</option>
               <option value="SAR_ESCALATED" ${d.disposition === "SAR_ESCALATED" ? "selected" : ""}>Escalated — SAR Filing</option>
-              <option value="FALSE_POSITIVE" ${d.disposition === "FALSE_POSITIVE" ? "selected" : ""}>False Positive</option>
             </select>
           </div>
           <div style="margin-bottom:10px;">

@@ -401,9 +401,16 @@ def test_api_rejects_reopening_closed_case_with_400(client) -> None:
         ],
     )
     case_id = test_client.get("/cases").json()[0]["case_id"]
-    close_res = test_client.patch(
+    bad_fp = test_client.patch(
         f"/cases/{case_id}",
         json={"status": "CLOSED", "disposition": "FALSE_POSITIVE"},
+    )
+    assert bad_fp.status_code == 400
+    assert "False Positive" not in test_client.get("/").text
+
+    close_res = test_client.patch(
+        f"/cases/{case_id}",
+        json={"status": "CLOSED", "disposition": "CLOSED_NO_ACTION"},
     )
     assert close_res.status_code == 200
 

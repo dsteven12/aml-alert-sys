@@ -23,7 +23,7 @@ from aml.ruleset import evaluate_rule, load_ruleset, normalize_value
 
 SEVERITY_RANK = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 VALID_CASE_STATUSES = ("OPEN", "IN_REVIEW", "CLOSED")
-VALID_DISPOSITIONS = ("CLOSED_NO_ACTION", "SAR_ESCALATED", "FALSE_POSITIVE")
+VALID_DISPOSITIONS = ("CLOSED_NO_ACTION", "SAR_ESCALATED")
 
 
 class CaseNotFound(ValueError):
