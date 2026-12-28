@@ -41,7 +41,7 @@ Open `http://127.0.0.1:8000` when `--serve` is active (starts unseeded so KPI ca
 - **Selected v1 Topologies:** `STRUCTURING` (`cash_deposit`, `$8,000 <= amount < $10,000`, `count >= 3` in 5 days) and `HIGH_RISK_JURISDICTION` (`country in [IR, KP, SY, MM]`, `amount >= $1,000`).
 - **CTR Exclusion:** Exact `$10,000` cash deposits are excluded (`amount < 10000`) so Currency Transaction Report events are not double-counted as structuring.
 - **Immutability & Auditability:** Rules are immutable once created (`PUT` returns `405`); analysts toggle `enabled` or create new rules, while historical alerts keep their `ruleset_hash` snapshot.
-- **Case Closure:** Closing a case requires an approved `disposition` (`CLOSED_NO_ACTION`, `SAR_ESCALATED`, or `FALSE_POSITIVE`), and `CLOSED` cases never reopen automatically.
+- **Case Closure:** Closing a case requires an approved `disposition` (`CLOSED_NO_ACTION` or `SAR_ESCALATED`), and `CLOSED` cases never reopen automatically.
 
 ## Tradeoffs & Deferred Scope
 
