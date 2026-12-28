@@ -308,6 +308,9 @@
         <button class="nav-btn" data-view="rules" id="nav-rules">
           <span>Rules</span>
         </button>
+        <button class="nav-btn" data-view="backtest" id="nav-backtest">
+          <span>Backtest</span>
+        </button>
         <button class="nav-btn" data-view="quarantine" id="nav-quarantine">
           <span>Quarantine &amp; API</span>
           <span class="badge-count" id="badge-quarantine">0</span>
@@ -508,6 +511,91 @@
               </tr>
             </thead>
             <tbody id="ingest-runs-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- View 6: Rule Backtesting (Read-Only Historical Simulation) -->
+      <section id="view-backtest" class="hidden">
+        <div class="toolbar">
+          <div>
+            <h2 style="margin:0 0 4px;font-size:18px;">Rule Backtesting (Read-Only Simulation)</h2>
+            <div style="color:var(--text-muted);font-size:13px;">Scan historical transactions against any rules (including disabled ones) without writing to PROD tables (transactions, alerts, cases, quarantine).</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn btn-primary" id="btn-run-backtest">Run Backtest</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <strong style="font-size:14px;">Rules to Simulate</strong>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm" id="btn-bt-select-all">Select All</button>
+              <button class="btn btn-sm" id="btn-bt-select-disabled">Disabled Only</button>
+              <button class="btn btn-sm" id="btn-bt-clear">Clear</button>
+            </div>
+          </div>
+          <div id="bt-rule-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;"></div>
+        </div>
+
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="kpi-card" style="border-left:4px solid var(--amber);">
+            <div class="kpi-label">Alert Volume Increase (New)</div>
+            <div class="kpi-value" id="bt-kpi-new">—</div>
+            <div class="kpi-sub" id="bt-kpi-new-sub">Run backtest to measure alert delta</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total Simulated Hits</div>
+            <div class="kpi-value" id="bt-kpi-sim">—</div>
+            <div class="kpi-sub" id="bt-kpi-sim-sub">Existing: — · Matched: — · Dropped: —</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Transactions Scanned</div>
+            <div class="kpi-value" id="bt-kpi-scanned">—</div>
+            <div class="kpi-sub" id="bt-kpi-scanned-sub">Affected customers: —</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Flagged Volume (USD)</div>
+            <div class="kpi-value" id="bt-kpi-volume">—</div>
+            <div class="kpi-sub" id="bt-kpi-volume-sub">Read-only simulation</div>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:16px;">
+          <div style="padding:12px 14px;font-weight:600;border-bottom:1px solid var(--border);">Per-Rule Impact Summary</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th>Current State</th>
+                <th>Existing Alerts</th>
+                <th>Simulated Hits</th>
+                <th>New Alert Increase</th>
+              </tr>
+            </thead>
+            <tbody id="bt-rule-summary-tbody">
+              <tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">Select rules and click Run Backtest to preview alert volume impact.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <div style="padding:12px 14px;font-weight:600;border-bottom:1px solid var(--border);" id="bt-hits-title">Simulated Alert Hits (0)</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Delta Status</th>
+                <th>Rule</th>
+                <th>Tx ID / Customer</th>
+                <th>Timestamp</th>
+                <th>Amount</th>
+                <th>Matched Conditions</th>
+              </tr>
+            </thead>
+            <tbody id="bt-hits-tbody">
+              <tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:20px;">No backtest run yet.</td></tr>
+            </tbody>
           </table>
         </div>
       </section>
@@ -806,7 +894,7 @@
       if (view !== state.view) hideBanner();
       state.view = view;
       document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
-      ["cases", "transactions", "pipeline", "rules", "quarantine"].forEach(v => {
+      ["cases", "transactions", "pipeline", "rules", "backtest", "quarantine"].forEach(v => {
         document.getElementById("view-" + v).classList.toggle("hidden", v !== view);
       });
       const titles = {
@@ -814,6 +902,7 @@
         transactions: "Evaluated Transactions",
         pipeline: "Pipeline Flow & Architecture",
         rules: "Rules",
+        backtest: "Rule Backtesting",
         quarantine: "Quarantine & API"
       };
       document.getElementById("breadcrumb-view").textContent = titles[view];
@@ -826,6 +915,7 @@
         }
       }
       if (view === "rules") loadRules();
+      if (view === "backtest") loadBacktestView();
       if (view === "quarantine") loadQuarantine();
     }
 
@@ -1523,6 +1613,134 @@
         document.getElementById("delete-rule-modal-backdrop").classList.add("hidden");
         showBanner(err.message, true);
       }
+    });
+
+    async function loadBacktestView() {
+      if (!state.rulesData) await loadRules();
+      renderBacktestRuleSelector();
+    }
+
+    function renderBacktestRuleSelector() {
+      const container = document.getElementById("bt-rule-list");
+      const rules = (state.rulesData && state.rulesData.ruleset) || [];
+      if (!rules.length) {
+        container.innerHTML = `<div style="color:var(--text-muted);font-size:13px;">No rules defined.</div>`;
+        return;
+      }
+      const prevChecked = new Set(
+        Array.from(container.querySelectorAll("input[type='checkbox']:checked")).map(cb => cb.value)
+      );
+      const hasPrev = container.querySelectorAll("input[type='checkbox']").length > 0;
+      container.innerHTML = rules.map(r => {
+        const checked = hasPrev ? prevChecked.has(r.id) : true;
+        const isDisabled = r.enabled === false;
+        return `
+          <label style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;background:var(--surface-muted);">
+            <input type="checkbox" class="bt-rule-cb" value="${esc(r.id)}" ${checked ? "checked" : ""} style="margin-top:3px;" />
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">
+                <strong style="font-size:13px;">${esc(r.name)}</strong>
+                <span class="sev-pill ${isDisabled ? "sev-MEDIUM" : "sev-PASS"}">${isDisabled ? "Disabled" : "Enabled"}</span>
+              </div>
+              <div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(r.id)} · ${esc(r.severity)}</div>
+            </div>
+          </label>
+        `;
+      }).join("");
+    }
+
+    async function runBacktest() {
+      const selected = Array.from(document.querySelectorAll(".bt-rule-cb:checked")).map(cb => cb.value);
+      const btn = document.getElementById("btn-run-backtest");
+      btn.disabled = true;
+      btn.textContent = "Running...";
+      try {
+        const res = await apiJson("/api/backtest", {
+          method: "POST",
+          body: JSON.stringify({ rule_ids: selected })
+        });
+        renderBacktestResults(res);
+        showBanner(`Backtest scanned ${res.transactions_scanned.toLocaleString()} transactions (+${res.new_hits.toLocaleString()} new alerts, read-only).`);
+      } catch (err) {
+        showBanner(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run Backtest";
+      }
+    }
+
+    function renderBacktestResults(res) {
+      const pct = res.existing_alerts > 0
+        ? ` (+${((res.new_hits / res.existing_alerts) * 100).toFixed(1)}% vs existing)`
+        : " (no prior alerts for selected rules)";
+      document.getElementById("bt-kpi-new").textContent = `+${res.new_hits.toLocaleString()}`;
+      document.getElementById("bt-kpi-new-sub").textContent = `${res.new_hits.toLocaleString()} new alert(s)${pct}`;
+      document.getElementById("bt-kpi-sim").textContent = res.simulated_hits.toLocaleString();
+      document.getElementById("bt-kpi-sim-sub").textContent =
+        `Existing: ${res.existing_alerts.toLocaleString()} · Matched: ${res.matched_hits.toLocaleString()} · Dropped: ${res.dropped_hits.toLocaleString()}`;
+      document.getElementById("bt-kpi-scanned").textContent = res.transactions_scanned.toLocaleString();
+      document.getElementById("bt-kpi-scanned-sub").textContent = `Affected customers: ${res.affected_customers.toLocaleString()}`;
+      document.getElementById("bt-kpi-volume").textContent = fmtMoney(res.flagged_volume);
+      document.getElementById("bt-kpi-volume-sub").textContent = `Ruleset ${(res.ruleset_hash || "").slice(0, 12)} · Read-only`;
+
+      const rulesById = {};
+      ((state.rulesData && state.rulesData.ruleset) || []).forEach(r => { rulesById[r.id] = r; });
+
+      const perRule = {};
+      (res.selected_rule_ids || []).forEach(rid => {
+        perRule[rid] = { simulated: 0, newHits: 0, existing: 0 };
+      });
+      (res.hits || []).forEach(h => {
+        if (!perRule[h.rule_id]) perRule[h.rule_id] = { simulated: 0, newHits: 0, existing: 0 };
+        perRule[h.rule_id].simulated += 1;
+        if (h.status === "NEW_SIMULATED") perRule[h.rule_id].newHits += 1;
+        else perRule[h.rule_id].existing += 1;
+      });
+
+      const summaryBody = document.getElementById("bt-rule-summary-tbody");
+      const ruleEntries = Object.entries(perRule);
+      summaryBody.innerHTML = ruleEntries.length ? ruleEntries.map(([rid, counts]) => {
+        const meta = rulesById[rid] || { name: rid, enabled: true };
+        const isDisabled = meta.enabled === false;
+        return `
+          <tr>
+            <td><strong>${esc(meta.name)}</strong><div class="mono" style="font-size:12px;color:var(--text-muted);">${esc(rid)}</div></td>
+            <td><span class="sev-pill ${isDisabled ? "sev-MEDIUM" : "sev-PASS"}">${isDisabled ? "Disabled" : "Enabled"}</span></td>
+            <td class="mono">${counts.existing.toLocaleString()}</td>
+            <td class="mono">${counts.simulated.toLocaleString()}</td>
+            <td class="mono"><strong>+${counts.newHits.toLocaleString()}</strong></td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">No rules selected.</td></tr>`;
+
+      const hits = res.hits || [];
+      document.getElementById("bt-hits-title").textContent = `Simulated Alert Hits (${hits.length.toLocaleString()})`;
+      const hitsBody = document.getElementById("bt-hits-tbody");
+      hitsBody.innerHTML = hits.length ? hits.slice(0, 200).map(h => `
+        <tr>
+          <td><span class="sev-pill ${h.status === "NEW_SIMULATED" ? "sev-HIGH" : "sev-LOW"}">${h.status === "NEW_SIMULATED" ? "NEW" : "EXISTING"}</span></td>
+          <td><strong>${esc(h.rule_name)}</strong><div class="mono" style="font-size:11px;color:var(--text-muted);">${esc(h.rule_id)} · ${esc(h.severity)}</div></td>
+          <td class="mono"><div>${esc(h.tx_id)}</div><div style="font-size:11px;color:var(--text-muted);">${esc(h.customer_id)}</div></td>
+          <td class="mono" style="font-size:12px;">${esc(h.timestamp)}</td>
+          <td class="mono">${fmtMoney(h.amount)}</td>
+          <td class="mono" style="font-size:11px;">${(h.condition_results || []).map(c => `${esc(c.field)} ${esc(c.op)} ${esc(JSON.stringify(c.value))} (got ${esc(c.actual)})`).join("<br/>")}</td>
+        </tr>
+      `).join("") : `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:20px;">No transactions matched the selected rules.</td></tr>`;
+    }
+
+    document.getElementById("btn-run-backtest").addEventListener("click", runBacktest);
+    document.getElementById("btn-bt-select-all").addEventListener("click", () => {
+      document.querySelectorAll(".bt-rule-cb").forEach(cb => { cb.checked = true; });
+    });
+    document.getElementById("btn-bt-select-disabled").addEventListener("click", () => {
+      const rulesById = {};
+      ((state.rulesData && state.rulesData.ruleset) || []).forEach(r => { rulesById[r.id] = r; });
+      document.querySelectorAll(".bt-rule-cb").forEach(cb => {
+        cb.checked = rulesById[cb.value] && rulesById[cb.value].enabled === false;
+      });
+    });
+    document.getElementById("btn-bt-clear").addEventListener("click", () => {
+      document.querySelectorAll(".bt-rule-cb").forEach(cb => { cb.checked = false; });
     });
 
     document.addEventListener("keydown", (e) => {

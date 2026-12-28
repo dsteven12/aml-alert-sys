@@ -526,3 +526,98 @@ def test_api_ingest_runs_tracks_duplicates_skipped_and_ui_has_ledger(client) -> 
     assert "btn-kpi-transactions" in html
     assert "view-transactions" in html
     assert "ingest-runs-tbody" in html
+
+
+def test_api_backtest_simulates_disabled_rules_without_mutating_prod_tables(client) -> None:
+    """Verify POST /api/backtest scans historical transactions for disabled rules without writing to PROD tables."""
+    test_client, _ = client
+    created = test_client.post(
+        "/api/rules",
+        json={
+            "name": "RU/BY Outbound Wire Backtest",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "HIGH",
+            "logic": "ALL",
+            "conditions": [
+                {"field": "tx_type", "op": "==", "value": "wire"},
+                {"field": "direction", "op": "==", "value": "outbound"},
+                {"field": "country", "op": "in", "value": ["RU", "BY"]},
+                {"field": "amount", "op": ">=", "value": 5000},
+            ],
+        },
+    )
+    assert created.status_code == 201
+    disabled_rule_id = created.json()["rule"]["id"]
+    assert created.json()["rule"]["enabled"] is False
+
+    test_client.post(
+        "/ingest",
+        json=[
+            {
+                "tx_id": "TX_BT_API_1",
+                "customer_id": "CUST_BT_API_1",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "RU",
+                "amount": 7500.0,
+            },
+            {
+                "tx_id": "TX_BT_API_BAD",
+                "customer_id": "CUST_BT_API_2",
+                "timestamp": "2026-12-14T10:00:00",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "US",
+                "amount": 100.0,
+            },
+        ],
+    )
+
+    before_overview = test_client.get("/overview").json()
+    before_cases = test_client.get("/cases").json()
+    before_quarantine = test_client.get("/quarantine").json()
+
+    bt_res = test_client.post("/api/backtest", json={"rule_ids": [disabled_rule_id]})
+    assert bt_res.status_code == 200
+    data = bt_res.json()
+    assert data["transactions_scanned"] == 1
+    assert data["simulated_hits"] == 1
+    assert data["existing_alerts"] == 0
+    assert data["new_hits"] == 1
+    assert data["dropped_hits"] == 0
+    assert data["affected_customers"] == 1
+    assert data["flagged_volume"] == 7500.0
+    assert data["hits"][0]["status"] == "NEW_SIMULATED"
+    assert data["hits"][0]["rule_id"] == disabled_rule_id
+    assert len(data["ruleset_hash"]) == 64
+
+    # Default POST /api/backtest (no body) evaluates all rules including disabled ones.
+    bt_all = test_client.post("/api/backtest")
+    assert bt_all.status_code == 200
+    assert disabled_rule_id in bt_all.json()["selected_rule_ids"]
+    assert bt_all.json()["new_hits"] == 1
+
+    # PROD tables must remain completely unchanged.
+    assert test_client.get("/overview").json() == before_overview
+    assert test_client.get("/cases").json() == before_cases
+    assert test_client.get("/quarantine").json() == before_quarantine
+
+
+def test_api_backtest_rejects_invalid_rule_ids_and_ui_has_backtest_view(client) -> None:
+    """Verify POST /api/backtest validates rule_ids and UI serves the Backtest view."""
+    test_client, _ = client
+    bad_res = test_client.post("/api/backtest", json={"rule_ids": [123]})
+    assert bad_res.status_code == 400
+    assert "rule_ids" in bad_res.json()["detail"]
+
+    empty_res = test_client.post("/api/backtest", json={"rule_ids": []})
+    assert empty_res.status_code == 200
+    assert empty_res.json()["simulated_hits"] == 0
+
+    html = test_client.get("/").text
+    assert "view-backtest" in html
+    assert "btn-run-backtest" in html
+    assert "bt-kpi-new" in html
