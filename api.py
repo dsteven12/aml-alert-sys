@@ -425,6 +425,28 @@ def create_app(
             engine.reload_rules()
             return JSONResponse({"deleted": rule_id, "ruleset_hash": engine.ruleset_hash})
 
+    @app.post("/api/backtest")
+    def run_backtest(payload: dict[str, Any] | None = Body(default=None)) -> JSONResponse:
+        rule_ids: list[str] | None = None
+        if payload is not None:
+            if not isinstance(payload, dict):
+                return _error(400, "Bad Request", "Backtest payload must be a JSON object.")
+            if "rule_ids" in payload and payload["rule_ids"] is not None:
+                raw_ids = payload["rule_ids"]
+                if not isinstance(raw_ids, list) or not all(
+                    isinstance(rid, str) and rid.strip() for rid in raw_ids
+                ):
+                    return _error(
+                        400,
+                        "Bad Request",
+                        "rule_ids must be a list of non-empty rule ID strings.",
+                    )
+                rule_ids = raw_ids
+
+        result = engine.backtest(rule_ids=rule_ids)
+        result["ruleset_hash"] = engine.ruleset_hash or ""
+        return JSONResponse(result)
+
     @app.get("/cases")
     def list_cases_route(
         status: str | None = Query(default=None),
