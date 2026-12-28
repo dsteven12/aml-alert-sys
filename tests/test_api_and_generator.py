@@ -621,3 +621,18 @@ def test_api_backtest_rejects_invalid_rule_ids_and_ui_has_backtest_view(client) 
     assert "view-backtest" in html
     assert "btn-run-backtest" in html
     assert "bt-kpi-new" in html
+
+
+def test_ui_persona_switcher_settings_and_backtest_kpi_styles(client) -> None:
+    """Verify UI exposes persona switcher, Settings view, reset confirmation modal, and Backtest KPI styles."""
+    test_client, _ = client
+    html = test_client.get("/").text
+
+    assert "persona-switcher" in html
+    assert 'data-persona="analyst"' in html
+    assert 'data-persona="manager"' in html
+    assert 'data-persona="engineering"' in html
+    assert "view-settings" in html
+    assert "reset-db-modal-backdrop" in html
+    assert ".kpi-card" in html
+    assert ".kpi-value" in html
