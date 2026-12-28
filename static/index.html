@@ -50,9 +50,48 @@
       flex-shrink: 0;
     }
     .sidebar.collapsed { display: none; }
-    .brand { padding: 4px 10px 18px; border-bottom: 1px solid #1e293b; margin-bottom: 14px; }
+    .brand { padding: 4px 10px 14px; border-bottom: 1px solid #1e293b; margin-bottom: 12px; }
     .brand-title { font-weight: 700; font-size: 15px; color: #ffffff; }
     .brand-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .persona-switcher {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: #020617;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      padding: 4px;
+      margin: 0 2px 6px;
+    }
+    .persona-btn {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      padding: 6px 4px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .persona-btn:hover { color: #e2e8f0; background: #1e293b; }
+    .persona-btn.active { background: #2563eb; color: #ffffff; }
+    .persona-desc {
+      font-size: 11px;
+      color: #94a3b8;
+      padding: 0 6px 12px;
+      border-bottom: 1px solid #1e293b;
+      margin-bottom: 12px;
+      line-height: 1.35;
+    }
+    .nav-section { margin-bottom: 12px; }
+    .nav-section-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #64748b;
+      padding: 0 12px 6px;
+    }
     .nav-btn {
       width: 100%;
       background: transparent;
@@ -142,15 +181,42 @@
       gap: 16px;
       margin-bottom: 20px;
     }
-    .card {
+    .card, .kpi-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 16px;
     }
     .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
-    .kpi-val { font-size: 28px; font-weight: 700; margin: 6px 0 4px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .kpi-val, .kpi-value { font-size: 28px; font-weight: 700; margin: 6px 0 4px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
     .kpi-sub { font-size: 12px; color: var(--text-muted); }
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .danger-zone {
+      border-color: #fecaca;
+      background: #fef2f2;
+    }
+    .btn-danger {
+      background: var(--red);
+      color: #ffffff;
+      border-color: var(--red);
+    }
+    .btn-danger:hover { background: #b91c1c; border-color: #b91c1c; }
+    #filter-search { min-width: 245px; }
+    .rule-tag {
+      display: inline-block;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-secondary);
+      margin: 2px 4px 0 0;
+    }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -269,6 +335,7 @@
       .pipeline-grid { grid-template-columns: 1fr; }
       .stage-arrow { display: none; }
       .two-col { grid-template-columns: 1fr; }
+      .settings-grid { grid-template-columns: 1fr; }
       .cond-row { grid-template-columns: 1fr; }
     }
     .tour-popover {
@@ -293,31 +360,52 @@
         <div class="brand-title">BSA Analyst Console</div>
         <div class="brand-sub">AML Transaction Monitoring</div>
       </div>
+      <div class="persona-switcher" id="persona-switcher" role="group" aria-label="Workspace Persona">
+        <button type="button" class="persona-btn active" data-persona="analyst">Analyst</button>
+        <button type="button" class="persona-btn" data-persona="manager">Manager</button>
+        <button type="button" class="persona-btn" data-persona="engineering">Eng</button>
+      </div>
+      <div class="persona-desc" id="persona-desc">Case triage, customer evidence, and SAR disposition.</div>
       <nav aria-label="Primary navigation">
-        <button class="nav-btn active" data-view="cases" id="nav-cases">
-          <span>Case Queue</span>
-          <span class="badge-count" id="badge-cases">0</span>
-        </button>
-        <button class="nav-btn" data-view="transactions" id="nav-transactions">
-          <span>Transactions</span>
-          <span class="badge-count" id="badge-transactions">0</span>
-        </button>
-        <button class="nav-btn" data-view="pipeline" id="nav-pipeline">
-          <span>Pipeline Flow &amp; Architecture</span>
-        </button>
-        <button class="nav-btn" data-view="rules" id="nav-rules">
-          <span>Rules</span>
-        </button>
-        <button class="nav-btn" data-view="backtest" id="nav-backtest">
-          <span>Backtest</span>
-        </button>
-        <button class="nav-btn" data-view="quarantine" id="nav-quarantine">
-          <span>Quarantine &amp; API</span>
-          <span class="badge-count" id="badge-quarantine">0</span>
-        </button>
+        <div class="nav-section" data-personas="analyst,manager,engineering">
+          <div class="nav-section-label">Investigations</div>
+          <button class="nav-btn active" data-view="cases" id="nav-cases">
+            <span>Case Queue</span>
+            <span class="badge-count" id="badge-cases">0</span>
+          </button>
+          <button class="nav-btn" data-view="transactions" id="nav-transactions">
+            <span>Transactions</span>
+            <span class="badge-count" id="badge-transactions">0</span>
+          </button>
+        </div>
+        <div class="nav-section hidden" data-personas="manager,engineering">
+          <div class="nav-section-label">Rule Governance</div>
+          <button class="nav-btn" data-view="rules" id="nav-rules">
+            <span>Rules</span>
+          </button>
+          <button class="nav-btn" data-view="backtest" id="nav-backtest">
+            <span>Backtest</span>
+          </button>
+        </div>
+        <div class="nav-section hidden" data-personas="engineering">
+          <div class="nav-section-label">Platform &amp; Ops</div>
+          <button class="nav-btn" data-view="pipeline" id="nav-pipeline">
+            <span>Pipeline Flow &amp; Architecture</span>
+          </button>
+          <button class="nav-btn" data-view="quarantine" id="nav-quarantine">
+            <span>Quarantine &amp; API</span>
+            <span class="badge-count" id="badge-quarantine">0</span>
+          </button>
+        </div>
+        <div class="nav-section" data-personas="analyst,manager,engineering">
+          <div class="nav-section-label">Workspace</div>
+          <button class="nav-btn" data-view="settings" id="nav-settings">
+            <span>Settings</span>
+          </button>
+        </div>
       </nav>
     </div>
-    <div class="sidebar-footer">
+    <div class="sidebar-footer hidden" data-personas="manager,engineering">
       <div style="font-weight:600;color:#fff;margin-bottom:4px;">Active Ruleset</div>
       <div>Version: <span class="mono" id="sb-version">1.0.0</span></div>
       <div>Hash: <span class="mono" id="sb-hash">—</span></div>
@@ -329,11 +417,10 @@
     <header class="topbar">
       <div style="display:flex;align-items:center;gap:10px;">
         <button class="btn btn-sm" id="btn-toggle-sidebar" aria-label="Toggle navigation sidebar" aria-expanded="true">&#9776; Hide Nav</button>
-        <div class="breadcrumb"><span>BSA Compliance /</span> <span id="breadcrumb-view" style="color:var(--text);font-weight:600;">Case Queue</span></div>
+        <div class="breadcrumb"><span id="breadcrumb-persona">BSA Analyst</span> <span>/</span> <span id="breadcrumb-view" style="color:var(--text);font-weight:600;">Case Queue</span></div>
       </div>
       <div class="topbar-actions">
         <button class="btn" id="btn-demo-tour">Demo Tour</button>
-        <button class="btn" id="btn-reset-db">Reset DB</button>
         <button class="btn btn-primary" id="btn-run-pipeline">Run Pipeline</button>
       </div>
     </header>
@@ -632,6 +719,105 @@
           </table>
         </div>
       </section>
+
+      <!-- View 7: Settings & Workspace Configuration -->
+      <section id="view-settings" class="hidden">
+        <div class="toolbar">
+          <div>
+            <h2 style="margin:0 0 4px;font-size:18px;">Settings &amp; Workspace Configuration</h2>
+            <div style="color:var(--text-muted);font-size:13px;">Manage persona visibility, inspect active ruleset metadata, and run protected database operations.</div>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="card">
+            <h3 style="margin:0 0 8px;font-size:15px;">Persona &amp; Segregation of Duties</h3>
+            <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);line-height:1.45;">
+              Compliance controls separate case investigations from rule changes and platform operations.
+            </p>
+            <div style="display:grid;gap:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:8px;">
+                <div>
+                  <strong style="font-size:13px;">BSA Analyst</strong>
+                  <div style="font-size:12px;color:var(--text-muted);">Case Queue, Case Dossier, and Transactions ledger.</div>
+                </div>
+                <button type="button" class="btn btn-sm" data-switch-persona="analyst">Switch to Analyst</button>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:8px;">
+                <div>
+                  <strong style="font-size:13px;">BSA Manager</strong>
+                  <div style="font-size:12px;color:var(--text-muted);">Adds Rules catalog, Rule Builder, and read-only Backtest.</div>
+                </div>
+                <button type="button" class="btn btn-sm" data-switch-persona="manager">Switch to Manager</button>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:8px;">
+                <div>
+                  <strong style="font-size:13px;">Engineering</strong>
+                  <div style="font-size:12px;color:var(--text-muted);">Adds Pipeline Flow, Architecture, and Quarantine &amp; API.</div>
+                </div>
+                <button type="button" class="btn btn-sm" data-switch-persona="engineering">Switch to Eng</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin:0 0 8px;font-size:15px;">Active Ruleset &amp; Engine Metadata</h3>
+            <div style="display:grid;gap:10px;font-size:13px;">
+              <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">
+                <span style="color:var(--text-muted);">Ruleset Version</span>
+                <span class="mono" id="settings-version">1.0.0</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">
+                <span style="color:var(--text-muted);">SHA-256 Ruleset Hash</span>
+                <span class="mono" id="settings-hash">—</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">
+                <span style="color:var(--text-muted);">Active / Disabled Rules</span>
+                <span class="mono" id="settings-rule-counts">—</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;padding:8px 0;">
+                <span style="color:var(--text-muted);">Monitored Customers</span>
+                <span class="mono" id="settings-customers">—</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin:0 0 8px;font-size:15px;">Pipeline &amp; Demo Controls</h3>
+            <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);line-height:1.45;">
+              Run the deterministic 5,000-row synthetic batch or walk through the guided product tour.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" id="btn-settings-run-pipeline">Run Synthetic Pipeline</button>
+              <button type="button" class="btn" id="btn-settings-demo-tour">Start Demo Tour</button>
+            </div>
+          </div>
+
+          <div class="card hidden" data-personas="manager,engineering">
+            <h3 style="margin:0 0 8px;font-size:15px;">Engineering &amp; API Tools</h3>
+            <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);line-height:1.45;">
+              Inspect pipeline stages, malformed row quarantine, and OpenAPI documentation.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn" id="btn-settings-open-pipeline">Open Pipeline Flow</button>
+              <button type="button" class="btn" id="btn-settings-open-quarantine">Open Quarantine &amp; API</button>
+              <a class="btn" href="/docs" target="_blank" rel="noopener">Open Swagger /docs</a>
+            </div>
+          </div>
+
+          <div class="card danger-zone" style="grid-column:1 / -1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+              <div>
+                <h3 style="margin:0 0 4px;font-size:15px;color:#991b1b;">Danger Zone — Runtime Database</h3>
+                <p style="margin:0;font-size:13px;color:#7f1d1d;">
+                  Clears transactions, alerts, cases, quarantine rows, and ingest runs. Preserves <code>config/rules.yaml</code>.
+                </p>
+              </div>
+              <button type="button" class="btn btn-danger" id="btn-reset-db">Reset Runtime Database</button>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
@@ -718,6 +904,20 @@
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button class="btn" id="btn-delete-rule-cancel">Cancel</button>
         <button class="btn btn-primary" id="btn-confirm-delete-rule" style="background:var(--red);border-color:var(--red);">Confirm &amp; Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal for Runtime DB Reset -->
+  <div id="reset-db-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Confirm Database Reset">
+    <div class="modal" style="max-width:460px;">
+      <h3 style="margin:0 0 8px;font-size:16px;">Confirm Database Reset</h3>
+      <p style="font-size:13px;color:var(--text-secondary);line-height:1.5;">
+        This clears all runtime tables (<code>transactions</code>, <code>alerts</code>, <code>cases</code>, <code>quarantined_transactions</code>, and <code>ingest_runs</code>). Rules in <code>config/rules.yaml</code> stay intact.
+      </p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button class="btn" id="btn-reset-db-cancel">Cancel</button>
+        <button class="btn btn-danger" id="btn-confirm-reset-db">Confirm &amp; Reset</button>
       </div>
     </div>
   </div>
@@ -818,7 +1018,42 @@
       }
     ];
 
+    const TYPOLOGY_LABELS = {
+      STRUCTURING: "Cash Structuring",
+      HIGH_RISK_JURISDICTION: "High-Risk Jurisdiction"
+    };
+    const PERSONAS = {
+      analyst: {
+        label: "BSA Analyst",
+        desc: "Case triage, customer evidence, and SAR disposition.",
+        allowedViews: ["cases", "transactions", "settings"],
+        defaultView: "cases"
+      },
+      manager: {
+        label: "BSA Manager",
+        desc: "Queue oversight, rule governance, and backtesting.",
+        allowedViews: ["cases", "transactions", "rules", "backtest", "settings"],
+        defaultView: "cases"
+      },
+      engineering: {
+        label: "Engineering",
+        desc: "Pipeline architecture, data quarantine, and API ops.",
+        allowedViews: ["cases", "transactions", "rules", "backtest", "pipeline", "quarantine", "settings"],
+        defaultView: "cases"
+      }
+    };
+    const VIEW_MIN_PERSONA = {
+      cases: "analyst",
+      transactions: "analyst",
+      settings: "analyst",
+      rules: "manager",
+      backtest: "manager",
+      pipeline: "engineering",
+      quarantine: "engineering"
+    };
+
     let state = {
+      persona: "analyst",
       view: "cases",
       statusFilter: "",
       overview: null,
@@ -843,7 +1078,35 @@
       return d.innerHTML;
     }
     function fmtMoney(n) { return "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-    function labelTerm(v) { return TERM_LABELS[v] || COUNTRY_NAMES[v] || String(v || "—"); }
+    function fmtTimestamp(ts) {
+      if (!ts) return "—";
+      const s = String(ts).replace("T", " ").replace("+00:00", "").replace("Z", "");
+      return s.slice(0, 19) + " UTC";
+    }
+    function labelTerm(v) { return TERM_LABELS[v] || COUNTRY_NAMES[v] || TYPOLOGY_LABELS[v] || String(v || "—"); }
+    function syncTopbarActions() {
+      const runBtn = document.getElementById("btn-run-pipeline");
+      const showRun = state.persona === "engineering" || !(state.overview && state.overview.has_run);
+      runBtn.classList.toggle("hidden", !showRun);
+    }
+    function setPersona(persona, { skipRoute = false } = {}) {
+      const next = PERSONAS[persona] ? persona : "analyst";
+      state.persona = next;
+      try { localStorage.setItem("aml_console_persona", next); } catch (_) {}
+      document.querySelectorAll(".persona-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.persona === next);
+      });
+      document.getElementById("persona-desc").textContent = PERSONAS[next].desc;
+      document.getElementById("breadcrumb-persona").textContent = PERSONAS[next].label;
+      document.querySelectorAll("[data-personas]").forEach(el => {
+        const allowed = el.dataset.personas.split(",").map(s => s.trim());
+        el.classList.toggle("hidden", !allowed.includes(next));
+      });
+      syncTopbarActions();
+      if (!skipRoute && !PERSONAS[next].allowedViews.includes(state.view)) {
+        switchView(PERSONAS[next].defaultView);
+      }
+    }
     let bannerTimer = null;
     function hideBanner() {
       if (bannerTimer) {
@@ -894,7 +1157,7 @@
       if (view !== state.view) hideBanner();
       state.view = view;
       document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
-      ["cases", "transactions", "pipeline", "rules", "backtest", "quarantine"].forEach(v => {
+      ["cases", "transactions", "pipeline", "rules", "backtest", "quarantine", "settings"].forEach(v => {
         document.getElementById("view-" + v).classList.toggle("hidden", v !== view);
       });
       const titles = {
@@ -903,7 +1166,8 @@
         pipeline: "Pipeline Flow & Architecture",
         rules: "Rules",
         backtest: "Rule Backtesting",
-        quarantine: "Quarantine & API"
+        quarantine: "Quarantine & API",
+        settings: "Settings"
       };
       document.getElementById("breadcrumb-view").textContent = titles[view];
       if (view === "transactions") loadTransactionsLedger();
@@ -922,12 +1186,18 @@
     async function loadOverview() {
       const ov = await apiJson("/overview");
       state.overview = ov;
+      const hashShort = ov.ruleset_hash ? ov.ruleset_hash.slice(0, 12) : "—";
+      const custText = ov.has_run ? String(ov.monitored_customers) : "—";
       document.getElementById("sb-version").textContent = ov.ruleset_version;
-      document.getElementById("sb-hash").textContent = ov.ruleset_hash ? ov.ruleset_hash.slice(0, 12) : "—";
-      document.getElementById("sb-customers").textContent = ov.has_run ? ov.monitored_customers : "—";
+      document.getElementById("sb-hash").textContent = hashShort;
+      document.getElementById("sb-customers").textContent = custText;
+      document.getElementById("settings-version").textContent = ov.ruleset_version;
+      document.getElementById("settings-hash").textContent = hashShort;
+      document.getElementById("settings-customers").textContent = custText;
       document.getElementById("badge-cases").textContent = ov.active_cases;
       document.getElementById("badge-transactions").textContent = ov.transactions_evaluated;
       document.getElementById("badge-quarantine").textContent = ov.quarantined_count;
+      syncTopbarActions();
 
       if (!ov.has_run) {
         ["kpi-tx", "kpi-alerts", "kpi-active", "kpi-sar"].forEach(id => { document.getElementById(id).textContent = "—"; });
@@ -974,7 +1244,12 @@
       state.cases = cases;
       const tbody = document.getElementById("cases-tbody");
       if (!cases.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No cases found. Click Run Pipeline to ingest the 5,000-row batch.</td></tr>`;
+        const emptyAction = !(state.overview && state.overview.has_run)
+          ? `<div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" data-empty-run="1">Run Pipeline (5,000 rows)</button></div>`
+          : "";
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No cases found.${emptyAction}</td></tr>`;
+        const emptyBtn = tbody.querySelector("[data-empty-run]");
+        if (emptyBtn) emptyBtn.addEventListener("click", runSyntheticPipeline);
         return;
       }
       tbody.innerHTML = cases.map(c => `
@@ -982,14 +1257,14 @@
           <td class="mono"><span class="sev-pill sev-${esc(c.severity)}">${esc(c.severity)}</span><div style="margin-top:4px;">${esc(c.case_id)}</div></td>
           <td class="mono">${esc(c.customer_id)}</td>
           <td>
-            <div>${c.typologies.map(t => `<span class="sev-pill sev-LOW" style="margin-right:4px;">${esc(t)}</span>`).join("")}</div>
-            <div style="margin-top:4px;font-size:11.5px;color:var(--text-secondary);">${(c.rule_names || c.rule_ids || []).map(rn => `<span class="mono" style="display:inline-block;margin-right:6px;">${esc(rn)}</span>`).join("")}</div>
+            <div>${c.typologies.map(t => `<span class="sev-pill sev-LOW" style="margin-right:4px;">${esc(TYPOLOGY_LABELS[t] || t)}</span>`).join("")}</div>
+            <div style="margin-top:4px;">${(c.rule_names || c.rule_ids || []).map(rn => `<span class="rule-tag">${esc(rn)}</span>`).join("")}</div>
           </td>
           <td class="mono">${c.alert_count}</td>
           <td class="mono">${fmtMoney(c.flagged_volume)}</td>
           <td>${esc(c.assignee || "Unassigned")}</td>
           <td>${esc(labelTerm(c.disposition || c.status))}</td>
-          <td class="mono" style="font-size:12px;">${esc(String(c.last_alert_at || "").slice(0, 19))}</td>
+          <td class="mono" style="font-size:12px;">${esc(fmtTimestamp(c.last_alert_at))}</td>
         </tr>
       `).join("");
       tbody.querySelectorAll("tr[data-case-id]").forEach(tr => {
@@ -1186,7 +1461,9 @@
       state.rulesSchema = schema;
       syncRuleFilterOptions();
       const activeCount = rulesData.ruleset.filter(r => r.enabled !== false).length;
+      const disabledCount = rulesData.ruleset.length - activeCount;
       document.getElementById("rules-subtitle").textContent = `Active ruleset ${rulesData.version} · SHA-256 ${rulesData.ruleset_hash.slice(0, 12)} · ${activeCount} active rules`;
+      document.getElementById("settings-rule-counts").textContent = `${activeCount} active / ${disabledCount} disabled`;
       document.getElementById("yaml-audit-text").value = rulesData.rules_yaml;
       document.getElementById("rules-tbody").innerHTML = rulesData.ruleset.map(r => `
         <tr>
@@ -1415,6 +1692,10 @@
       document.querySelectorAll(".tour-highlight").forEach(el => el.classList.remove("tour-highlight"));
       document.getElementById("confirm-modal-backdrop").classList.add("hidden");
       document.getElementById("rule-modal-backdrop").classList.add("hidden");
+      if (!PERSONAS[state.persona].allowedViews.includes(step.view)) {
+        const requiredPersona = VIEW_MIN_PERSONA[step.view] || "engineering";
+        setPersona(requiredPersona, { skipRoute: true });
+      }
       switchView(step.view);
       if (step.onEnter) {
         await step.onEnter();
@@ -1467,7 +1748,7 @@
     document.getElementById("filter-rule").addEventListener("change", loadCases);
     document.getElementById("filter-search").addEventListener("input", loadCases);
 
-    document.getElementById("btn-run-pipeline").addEventListener("click", async () => {
+    async function runSyntheticPipeline() {
       try {
         const res = await apiJson("/ingest/synthetic", { method: "POST" });
         const disabledCount = ((state.rulesData && state.rulesData.ruleset) || []).filter(r => r.enabled === false).length;
@@ -1477,13 +1758,34 @@
       } catch (err) {
         showBanner(err.message, true);
       }
+    }
+    document.querySelectorAll(".persona-btn").forEach(b => b.addEventListener("click", () => setPersona(b.dataset.persona)));
+    document.querySelectorAll("[data-switch-persona]").forEach(b => b.addEventListener("click", () => setPersona(b.dataset.switchPersona)));
+    document.getElementById("btn-run-pipeline").addEventListener("click", runSyntheticPipeline);
+    document.getElementById("btn-settings-run-pipeline").addEventListener("click", runSyntheticPipeline);
+    document.getElementById("btn-settings-demo-tour").addEventListener("click", () => { state.tourIndex = 0; renderTourStep(); });
+    document.getElementById("btn-settings-open-pipeline").addEventListener("click", () => {
+      setPersona("engineering", { skipRoute: true });
+      switchView("pipeline");
     });
-    document.getElementById("btn-reset-db").addEventListener("click", async () => {
+    document.getElementById("btn-settings-open-quarantine").addEventListener("click", () => {
+      setPersona("engineering", { skipRoute: true });
+      switchView("quarantine");
+    });
+    document.getElementById("btn-reset-db").addEventListener("click", () => {
+      document.getElementById("reset-db-modal-backdrop").classList.remove("hidden");
+    });
+    document.getElementById("btn-reset-db-cancel").addEventListener("click", () => {
+      document.getElementById("reset-db-modal-backdrop").classList.add("hidden");
+    });
+    document.getElementById("btn-confirm-reset-db").addEventListener("click", async () => {
       try {
         await apiJson("/api/reset", { method: "POST" });
+        document.getElementById("reset-db-modal-backdrop").classList.add("hidden");
         showBanner("Runtime database cleared. Click Run Pipeline to re-evaluate.");
         await Promise.all([loadOverview(), loadCases()]);
       } catch (err) {
+        document.getElementById("reset-db-modal-backdrop").classList.add("hidden");
         showBanner(err.message, true);
       }
     });
@@ -1749,10 +2051,17 @@
         document.getElementById("rule-modal-backdrop").classList.add("hidden");
         document.getElementById("confirm-modal-backdrop").classList.add("hidden");
         document.getElementById("delete-rule-modal-backdrop").classList.add("hidden");
+        document.getElementById("reset-db-modal-backdrop").classList.add("hidden");
       }
     });
 
     (async () => {
+      let savedPersona = "analyst";
+      try {
+        const raw = localStorage.getItem("aml_console_persona");
+        if (raw && PERSONAS[raw]) savedPersona = raw;
+      } catch (_) {}
+      setPersona(savedPersona, { skipRoute: true });
       try {
         await Promise.all([loadOverview(), loadRules(), loadCases()]);
       } catch (err) {
