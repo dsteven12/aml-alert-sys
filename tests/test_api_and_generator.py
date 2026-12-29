@@ -653,3 +653,16 @@ def test_ui_case_dossier_includes_readable_why_summary(client) -> None:
     assert "why-summary-box" in html
     assert "summarizeCaseWhy" in html
     assert "summarizeAlertBreach" in html
+
+
+def test_ui_decision_pipeline_has_guarantees_and_before_after_transforms(client) -> None:
+    """Verify Decision Pipeline Architecture view shows Key Guarantee, BEFORE/AFTER cards, and stage deep-links."""
+    test_client, _ = client
+    html = test_client.get("/").text
+
+    assert "Decision Pipeline Architecture" in html
+    assert "Key Guarantee" in html
+    assert "transform-box" in html
+    assert "BEFORE" in html
+    assert "AFTER" in html
+    assert "data-stage-jump" in html
