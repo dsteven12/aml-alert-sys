@@ -170,6 +170,26 @@
     }
     .zoom-btn:hover { background: var(--surface-warm); }
     .zoom-readout { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); min-width: 38px; text-align: center; }
+    .canvas-legend {
+      position: absolute;
+      bottom: 12px;
+      left: 14px;
+      z-index: 4;
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      box-shadow: 0 2px 8px rgba(28, 25, 23, 0.06);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+    .legend-ball { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .legend-dash { width: 18px; height: 0; border-top: 2px dashed #a89f91; flex-shrink: 0; }
     .svg-stage { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
     .svg-stage.panning { cursor: grabbing; }
     .edge-line { fill: none; stroke: #a89f91; stroke-width: 1.8; stroke-dasharray: 5 5; }
@@ -202,13 +222,6 @@
     .insp-kicker { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .insp-title { font-size: 16px; font-weight: 700; margin: 2px 0 8px; }
     .insp-desc { color: var(--text-secondary); margin: 0 0 10px; font-size: 12.5px; }
-    .mini-chart-box {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 10px;
-      margin-bottom: 10px;
-    }
     .trace-box {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -293,6 +306,11 @@
           </div>
         </div>
         <svg id="stage-svg" class="svg-stage" viewBox="0 0 920 520" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="canvas-legend" aria-label="Flow legend">
+          <span class="legend-item"><span class="legend-ball" style="background:#1c1917"></span>Active Path</span>
+          <span class="legend-item"><span class="legend-ball" style="background:#b45309"></span>Guardrail / Rejection</span>
+          <span class="legend-item"><span class="legend-dash"></span>Inactive in Variant</span>
+        </div>
       </main>
       <aside class="inspector" id="inspector-card" aria-label="Selected component details"></aside>
     </div>
@@ -304,26 +322,18 @@
     const SCOPE_CARDS = [
       {
         color: "#15803d",
-        title: "Scoped v1 Core (Active)",
+        title: "Active Build Scope",
         items: [
-          "Runs 2 core topologies (STRUCTURING, HIGH_RISK_JURISDICTION) + custom RU/BY outbound wire rule (3 rules).",
-          "Strict UTC +00:00 quarantine, ON CONFLICT idempotency, and CLOSED case lock."
-        ]
-      },
-      {
-        color: "#0369a1",
-        title: "Day-Of UI & Rule Extensions",
-        items: [
-          "Typed Rule Builder (/api/rules/schema, POST /api/rules defaulting enabled: false, DELETE with modal).",
-          "Dynamic custom-rule synthetic rows, cascading #filter-rule queue filter, and literal Demo Tour."
+          "Runs 2 baseline topologies (STRUCTURING, HIGH_RISK_JURISDICTION), Typed Rule Builder, and read-only Backtesting.",
+          "Enforces UTC +00:00 quarantine, duplicate-safe ingest (ON CONFLICT), and immutable CLOSED cases."
         ]
       },
       {
         color: "#b91c1c",
         title: "Excluded From v1 Scope",
         items: [
-          "Shadow Mode, Backtesting, streaming brokers, rule superseding, and AI narratives are excluded.",
-          "SQLite uses 5 core tables + RLock without extra reference extension modules."
+          "Shadow Mode, streaming message brokers, rule superseding, and AI narratives are excluded.",
+          "Uses 5 core SQLite tables with thread-safe locking (RLock) and no external database."
         ]
       }
     ];
@@ -331,10 +341,10 @@
     const SCENARIOS = {
       arch: {
         title: "Full System Architecture (aml-alert-system_v2)",
-        summary: "Shows all 9 built modules across the Scoped v1 Core and Day-Of Rule Builder & Case Queue capabilities.",
+        summary: "Shows all 9 built modules across the core AML engine, Rule Builder, Backtesting, and Case Queue.",
         defaultView: { x: 0, y: 10, w: 1300, h: 500 },
         boundaries: [
-          { label: "Scoped v1 Core + Day-Of Rule Builder (9 Modules)", x: 30, y: 35, w: 1240, h: 435, color: "#15803d" }
+          { label: "Active AML System (9 Modules)", x: 30, y: 35, w: 1240, h: 435, color: "#15803d" }
         ],
         variants: [
           { id: "v1", label: "v1 Core Path", activeEdges: ["ui-api", "api-engine", "api-gen", "engine-norm", "engine-rule", "engine-yaml", "engine-db"], stats: ["2+1", "14", "39", "5 tables", "0"] },
@@ -353,15 +363,15 @@
           }
         ],
         nodes: [
-          { id: "ui", group: "ENTRYPOINTS", label: "BSA Analyst Console", badge: "static/index.html", x: 145, y: 145, color: "#1d4ed8", role: "Zero-build UI", pain: "Analysts need one accessible browser console for Case Queue, 3-tab Dossier, Typed Rule Builder, and Quarantine inspection without SQL tools.", flow: "Sends REST JSON requests to FastAPI and renders KPIs, cascading rule filters, Delete Rule confirmation, and literal Demo Tour.", trace: "static/index.html -> Case Queue, Dossier, Rule Builder, Pipeline Flow, Demo Tour" },
-          { id: "cli", group: "ENTRYPOINTS", label: "CLI Verifier", badge: "run_all.py", x: 145, y: 345, color: "#57534e", role: "Smoke Runner", pain: "Manual setup hides drift between synthetic generation, pytest checks, and Uvicorn serving.", flow: "Runs a 5,000-row batch + duplicate replay in a temporary SQLite DB, runs pytest -v, and serves unseeded via --serve.", trace: "python run_all.py [--serve]" },
-          { id: "api", group: "V1 CORE", label: "FastAPI Factory", badge: "api.py · create_app", x: 400, y: 145, color: "#0f766e", role: "HTTP Boundary", pain: "Import-time DB side effects break tests and unhandled exceptions leak stack traces.", flow: "Wires AMLEngine, /api/rules/schema, POST/DELETE /api/rules, POST /api/reset, and uniform _error handlers (CaseNotFound -> 404, ValueError -> 400, 422).", trace: "api.py: create_app(db_path, rules_path)" },
-          { id: "gen", group: "V1 CORE", label: "5k Dataset Generator", badge: "dataset_generator.py", x: 400, y: 345, color: "#0369a1", role: "Synthetic Seed", pain: "Demos and regression tests need deterministic planted cases, near-misses, duplicates, malformed rows, plus matching rows for enabled custom rules.", flow: "Deterministic generator (seed=42) producing 5,000 baseline rows plus dynamic matching rows for enabled custom rules.", trace: "aml/dataset_generator.py: generate_dataset(seed=42)" },
-          { id: "engine", group: "V1 CORE", label: "AMLEngine Orchestrator", badge: "engine.py · RLock", x: 665, y: 245, color: "#15803d", role: "Core Orchestrator", pain: "Concurrent writes and unversioned alert IDs corrupt audit trails and window bounds.", flow: "Serializes batch ingestion under RLock, queries [T - window_days, T] SQLite windows, emits ALT_<rule_id>_v<ver>_<tx_id>, and groups customer cases.", trace: "aml/engine.py: AMLEngine.ingest_batch()" },
-          { id: "norm", group: "V1 CORE", label: "UTC & Amount Normalizer", badge: "aml/normalize.py", x: 935, y: 120, color: "#b45309", role: "Input Hygiene", pain: "Naive timestamps shift 5-day windows by 5 hours and boolean amounts coerce to $1/$0.", flow: "Aligns explicit offsets and Z suffixes to +00:00 UTC and quarantines naive timestamps, booleans, and amounts <= 0.", trace: "aml/normalize.py: normalize_transaction()" },
-          { id: "rule", group: "V1 CORE", label: "YAML Ruleset Gatekeeper", badge: "ruleset.py · SHA-256", x: 935, y: 265, color: "#0369a1", role: "Decisioning", pain: "Examiners need pass/fail proof on every condition, and SHADOW mode must be blocked in v1.", flow: "Enforces symbol operators (including not_in), computes SHA-256 ruleset_hash, and runs non-short-circuiting evaluate_rule() checks.", trace: "aml/ruleset.py: evaluate_rule() -> evidence_json" },
-          { id: "yaml", group: "V1 CORE", label: "Declarative Rules", badge: "config/rules.yaml", x: 1185, y: 145, color: "#6d28d9", role: "Policy Config", pain: "Hardcoding thresholds in Python requires code deploys for compliance changes.", flow: "Stores RULE_STRUCTURING_5D, RULE_HIGH_RISK_JURISDICTION, and RULE_RU_BY_OUTBOUND_WIRE_CHECK (immutable PUT -> 405).", trace: "config/rules.yaml (3 rules)" },
-          { id: "db", group: "V1 CORE", label: "SQLite 5-Table Store", badge: "db.py · 5 tables", x: 1185, y: 365, color: "#15803d", role: "Persistence", pain: "Retries duplicate alerts and unindexed timestamp scans slow down rolling windows.", flow: "Defines 5 core tables (transactions, quarantined_transactions, cases, alerts, ingest_runs) with (customer_id, timestamp) index and ON CONFLICT DO NOTHING.", trace: "aml/db.py: init_db() + 5 core tables" }
+          { id: "ui", group: "ENTRYPOINTS", label: "BSA Analyst Console", badge: "static/index.html", x: 145, y: 145, color: "#1d4ed8", role: "Zero-build UI", pain: "Analysts need one browser console to triage cases, inspect evidence, build rules, and view quarantined rows without writing SQL.", flow: "Sends REST JSON requests to FastAPI and renders KPIs, cascading rule filters, Delete Rule confirmation, and literal Demo Tour.", trace: "static/index.html -> Case Queue, Dossier, Rule Builder, Backtest, Pipeline Flow, Demo Tour" },
+          { id: "cli", group: "ENTRYPOINTS", label: "CLI Verifier", badge: "run_all.py", x: 145, y: 345, color: "#57534e", role: "Smoke Runner", pain: "Running setup steps by hand makes it easy to miss broken tests or out-of-sync sample data.", flow: "Runs a 5,000-row batch + duplicate replay in a temporary SQLite DB, runs pytest -v, and serves unseeded via --serve.", trace: "python run_all.py [--serve]" },
+          { id: "api", group: "V1 CORE", label: "FastAPI Factory", badge: "api.py · create_app", x: 400, y: 145, color: "#0f766e", role: "HTTP Boundary", pain: "Opening a database when api.py loads would make tests touch the live file, and unhandled errors would expose raw Python tracebacks.", flow: "create_app(db_path, rules_path) isolates each test or server to its own database, serves rule/backtest/case routes, and returns clean JSON errors (400, 404, 422).", trace: "api.py: create_app(db_path, rules_path)" },
+          { id: "gen", group: "V1 CORE", label: "5k Dataset Generator", badge: "dataset_generator.py", x: 400, y: 345, color: "#0369a1", role: "Synthetic Seed", pain: "Demos and regression tests need repeatable cases, near-misses, duplicates, bad rows, and matches for enabled custom rules.", flow: "Uses seed=42 to generate 5,000 baseline rows plus deterministic matching rows for enabled custom rules.", trace: "aml/dataset_generator.py: generate_dataset(seed=42)" },
+          { id: "engine", group: "V1 CORE", label: "AMLEngine Orchestrator", badge: "engine.py · RLock", x: 665, y: 245, color: "#15803d", role: "Core Orchestrator", pain: "Simultaneous writes can corrupt SQLite state, and plain alert IDs break audit links when rule versions change.", flow: "Serializes batch writes under RLock, queries [T - window_days, T] SQLite windows, stamps versioned alert IDs, and groups alerts into customer cases.", trace: "aml/engine.py: AMLEngine.ingest_batch()" },
+          { id: "norm", group: "V1 CORE", label: "UTC & Amount Normalizer", badge: "aml/normalize.py", x: 935, y: 120, color: "#b45309", role: "Input Hygiene", pain: "Timestamps without a timezone shift 5-day windows by hours, and Python treats True/False booleans as numbers ($1/$0).", flow: "Aligns explicit offsets and Z suffixes to +00:00 UTC and quarantines naive timestamps, booleans, and amounts <= 0.", trace: "aml/normalize.py: normalize_transaction()" },
+          { id: "rule", group: "V1 CORE", label: "YAML Ruleset Gatekeeper", badge: "ruleset.py · SHA-256", x: 935, y: 265, color: "#0369a1", role: "Decisioning", pain: "Stopping at the first failed condition hides why a rule passed or failed during a compliance exam.", flow: "Validates symbol operators (including not_in), computes SHA-256 ruleset_hash, and evaluates every condition without short-circuiting.", trace: "aml/ruleset.py: evaluate_rule() -> evidence_json" },
+          { id: "yaml", group: "V1 CORE", label: "Declarative Rules", badge: "config/rules.yaml", x: 1185, y: 145, color: "#6d28d9", role: "Policy Config", pain: "Hardcoding thresholds in Python forces a code deploy for every compliance rule update.", flow: "Stores rules declaratively in YAML. Existing rules stay immutable (PUT returns 405) to protect audit history.", trace: "config/rules.yaml (3 rules)" },
+          { id: "db", group: "V1 CORE", label: "SQLite 5-Table Store", badge: "db.py · 5 tables", x: 1185, y: 365, color: "#15803d", role: "Persistence", pain: "Retried batches can create duplicate alerts, and scanning every transaction slows down rolling window checks.", flow: "Uses 5 core tables (transactions, quarantined_transactions, cases, alerts, ingest_runs) with a (customer_id, timestamp) index and ON CONFLICT DO NOTHING.", trace: "aml/db.py: init_db() + 5 core tables" }
         ],
         edges: [
           { id: "ui-api", from: "ui", to: "api", label: "REST JSON" },
@@ -395,14 +405,14 @@
           { id: "retry", label: "Duplicate Batch Retry", activeEdges: ["ui-api", "api-norm", "norm-db"], stats: ["5,000", "0", "0", "0", "5,000"] }
         ],
         nodes: [
-          { id: "ui", group: "UI & API", label: "Analyst Console", badge: "static/index.html", x: 130, y: 195, color: "#1d4ed8", role: "Presentation", pain: "Analysts need one screen for queue triage, rule proof, and bad-row visibility without SQL tools.", flow: "Sends POST /ingest or /ingest/synthetic and renders JSON responses into KPIs and the 3-tab Case Dossier.", trace: "static/index.html -> apiCall('/ingest/synthetic') -> refreshAll()" },
-          { id: "api", group: "UI & API", label: "FastAPI Factory", badge: "api.py · RLock", x: 335, y: 195, color: "#0f766e", role: "HTTP Boundary", pain: "Import-time DB side effects break tests and unhandled exceptions leak ugly traces.", flow: "create_app(db_path, rules_path) acquires engine.lock and maps CaseNotFound (404) before ValueError (400) plus 422.", trace: "api.py: create_app() -> _error() -> engine.ingest_batch()" },
-          { id: "norm", group: "NORMALIZE", label: "UTC Gatekeeper", badge: "aml/normalize.py", x: 540, y: 195, color: "#b45309", role: "Hygiene", pain: "Naive timestamps shift 5-day windows by 5 hours; boolean amounts coerce to $1/$0.", flow: "Enforces +00:00 offsets, checks isinstance(x, bool) before (int, float), and routes invalid rows to Quarantine.", trace: "normalize.py: normalize_transaction() -> +00:00 or ValueError" },
-          { id: "quar", group: "STORAGE", label: "Quarantine Table", badge: "28 malformed", x: 540, y: 395, color: "#b91c1c", role: "Dead-Letter", pain: "One malformed row must never halt monitoring for 999 valid customer transactions.", flow: "Stores raw_payload and error_reason in quarantined_transactions for upstream remediation.", trace: "db.py: quarantine() -> INSERT INTO quarantined_transactions" },
-          { id: "db", group: "STORAGE", label: "SQLite Ledger", badge: "ON CONFLICT", x: 745, y: 195, color: "#15803d", role: "Idempotency", pain: "Network retries must never create duplicate alerts for BSA analysts.", flow: "Sorts valid rows ascending by UTC and inserts with ON CONFLICT(tx_id) DO NOTHING.", trace: "db.py: insert_transaction() -> inserted == True/False" },
-          { id: "win", group: "ENGINE & SQL", label: "Rolling Windows", badge: "[T - 5d, T]", x: 950, y: 120, color: "#6d28d9", role: "Aggregates", pain: "Off-by-one window bounds miss exact day-5 structuring deposits.", flow: "Queries indexed (customer_id, timestamp) inclusively for count, sum, and zero-guarded ratio.", trace: "engine.py: _query_window_rows() -> [T - window_days, T]" },
-          { id: "rule", group: "ENGINE & SQL", label: "YAML Ruleset", badge: "SHA-256", x: 950, y: 270, color: "#0369a1", role: "Decisioning", pain: "Examiners need pass/fail proof on every condition, not just the first match.", flow: "evaluate_rule() runs a full non-short-circuiting pass and snapshots condition_results + ruleset_hash.", trace: "ruleset.py: evaluate_rule() -> evidence_json" },
-          { id: "case", group: "GOVERNANCE", label: "Case Router", badge: "CLOSED guard", x: 745, y: 395, color: "#1c1917", role: "Workflow", pain: "Auto-reopening signed-off SAR cases corrupts the compliance audit trail.", flow: "Groups into OPEN/IN_REVIEW per customer, escalates severity, and opens fresh cases instead of touching CLOSED.", trace: "engine.py: _route_to_case() -> ALT_<rule_id>_v<ver>_<tx_id>" }
+          { id: "ui", group: "UI & API", label: "Analyst Console", badge: "static/index.html", x: 130, y: 195, color: "#1d4ed8", role: "Presentation", pain: "Analysts need one screen to triage alerts, inspect rule proof, and review bad rows without SQL tools.", flow: "Sends POST /ingest or /ingest/synthetic and renders JSON responses into KPIs and the 3-tab Case Dossier.", trace: "static/index.html -> apiCall('/ingest/synthetic') -> refreshAll()" },
+          { id: "api", group: "UI & API", label: "FastAPI Factory", badge: "api.py · RLock", x: 335, y: 195, color: "#0f766e", role: "HTTP Boundary", pain: "Opening a database when api.py loads would make tests touch the live file, and unhandled errors would expose raw Python tracebacks.", flow: "create_app(db_path, rules_path) isolates each test or server to its own database, serves rule/backtest/case routes, and returns clean JSON errors (400, 404, 422).", trace: "api.py: create_app() -> _error() -> engine.ingest_batch()" },
+          { id: "norm", group: "NORMALIZE", label: "UTC Gatekeeper", badge: "aml/normalize.py", x: 540, y: 195, color: "#b45309", role: "Hygiene", pain: "Timestamps without a timezone shift 5-day windows by hours, and Python treats True/False booleans as numbers ($1/$0).", flow: "Enforces +00:00 offsets, rejects booleans before checking numbers, and routes invalid rows to Quarantine.", trace: "normalize.py: normalize_transaction() -> +00:00 or ValueError" },
+          { id: "quar", group: "STORAGE", label: "Quarantine Table", badge: "28 malformed", x: 540, y: 395, color: "#b91c1c", role: "Dead-Letter", pain: "One malformed row must never stop monitoring for the remaining valid customer transactions.", flow: "Stores raw_payload and error_reason in quarantined_transactions so engineers can fix the upstream feed.", trace: "db.py: quarantine() -> INSERT INTO quarantined_transactions" },
+          { id: "db", group: "STORAGE", label: "SQLite Ledger", badge: "ON CONFLICT", x: 745, y: 195, color: "#15803d", role: "Idempotency", pain: "Retried batches can create duplicate alerts if the same transaction ID is inserted twice.", flow: "Inserts each valid row in arrival order with ON CONFLICT(tx_id) DO NOTHING to skip duplicates before evaluating rules.", trace: "db.py: insert_transaction() -> inserted == True/False" },
+          { id: "win", group: "ENGINE & SQL", label: "Rolling Windows", badge: "[T - 5d, T]", x: 950, y: 120, color: "#6d28d9", role: "Aggregates", pain: "Off-by-one window bounds miss structuring deposits that land right on the 5-day cutoff.", flow: "Queries indexed (customer_id, timestamp) inclusively, sorts matches with ORDER BY timestamp ASC, tx_id ASC, and computes count, sum, or zero-safe ratios.", trace: "engine.py: _build_window_query() -> [T - window_days, T]" },
+          { id: "rule", group: "ENGINE & SQL", label: "YAML Ruleset", badge: "SHA-256", x: 950, y: 270, color: "#0369a1", role: "Decisioning", pain: "Stopping at the first failed condition hides why a rule passed or failed during a compliance exam.", flow: "evaluate_rule() checks every condition without short-circuiting and saves condition_results + ruleset_hash.", trace: "ruleset.py: evaluate_rule() -> evidence_json" },
+          { id: "case", group: "GOVERNANCE", label: "Case Router", badge: "CLOSED guard", x: 745, y: 395, color: "#1c1917", role: "Workflow", pain: "Auto-reopening a closed SAR case breaks the signed-off compliance audit trail.", flow: "Groups alerts into OPEN/IN_REVIEW per customer, escalates severity, and opens a fresh case instead of touching CLOSED.", trace: "engine.py: _route_to_case() -> ALT_<rule_id>_v<ver>_<tx_id>" }
         ],
         edges: [
           { id: "ui-api", from: "ui", to: "api", label: "POST /ingest" },
@@ -423,30 +433,31 @@
       },
       rules: {
         title: "Dynamic Rule Builder, Immutability & Queue Filtering",
-        summary: "Shows the day-of Rule Builder lifecycle: typed schema discovery, disabled-by-default creation, PUT 405 lock, dynamic synthetic generation, and cascading Case Queue filters.",
+        summary: "Shows the rule lifecycle: typed schema discovery, disabled-by-default creation, PUT 405 lock, read-only historical backtesting, and Case Queue filtering.",
         defaultView: { x: 0, y: 15, w: 1200, h: 460 },
         boundaries: [
           { label: "Rule Lifecycle (api.py + aml/ruleset.py)", x: 30, y: 55, w: 800, h: 375, color: "#0369a1" },
-          { label: "Dynamic Seed & Queue", x: 860, y: 55, w: 310, h: 375, color: "#15803d" }
+          { label: "Backtest & Queue Impact", x: 860, y: 55, w: 310, h: 375, color: "#15803d" }
         ],
         variants: [
-          { id: "create", label: "Create & Toggle Rule", activeEdges: ["sch-bld", "bld-post", "post-dyn", "dyn-flt"], stats: ["405", "false", "201", "Dynamic", "Filtered"] },
+          { id: "backtest", label: "Create & Backtest (Disabled)", activeEdges: ["sch-bld", "bld-post", "post-bt"], stats: ["405", "false", "201", "+6 hits", "0 writes"] },
+          { id: "enable", label: "Enable & Queue Filter", activeEdges: ["post-flt"], stats: ["405", "true", "200", "Live", "Filtered"] },
           { id: "delete", label: "Delete Custom Rule", activeEdges: ["sch-bld", "bld-del", "put-lock"], stats: ["405", "Confirm", "200", "Reloaded", "Synced"] }
         ],
         nodes: [
-          { id: "sch", group: "UI & API", label: "Rule Schema API", badge: "/api/rules/schema", x: 150, y: 155, color: "#0f766e", role: "Typed Contract", pain: "Free-text rule forms let analysts enter invalid field names or incompatible operators.", flow: "Serves field_definitions with allowed operators and enum values so the UI renders valid dropdowns.", trace: "api.py: get_rules_schema() -> field_definitions" },
-          { id: "bld", group: "UI & API", label: "Typed Rule Builder", badge: "Demo Tour Pop-Up", x: 430, y: 155, color: "#1d4ed8", role: "Authoring UI", pain: "Analysts need guided rule creation without editing raw YAML files by hand.", flow: "Populates typed dropdowns (demonstrated literally in Demo Tour with RU/BY Outbound Wire Check) and defaults enabled: false.", trace: "static/index.html -> Create Rule modal" },
-          { id: "post", group: "GOVERNANCE", label: "Create & Toggle API", badge: "enabled: false->true", x: 710, y: 155, color: "#0369a1", role: "Safe Activation", pain: "Enabling unreviewed rules immediately in production risks noisy false-positive floods.", flow: "POST /api/rules appends with enabled: false; PATCH /api/rules/{id}/toggle activates and reloads AMLEngine.", trace: "api.py: create_rule() + toggle_rule()" },
-          { id: "put", group: "GOVERNANCE", label: "Direct Edit Lock", badge: "PUT → 405", x: 150, y: 345, color: "#b91c1c", role: "Immutability", pain: "In-place threshold edits overwrite the logic behind historical examiner alerts.", flow: "PUT /api/rules/{id} returns HTTP 405 Method Not Allowed; rules stay immutable once written.", trace: "api.py: reject_rule_update() -> 405" },
-          { id: "del", group: "GOVERNANCE", label: "Delete Rule Modal", badge: "DELETE /rules/{id}", x: 430, y: 345, color: "#b45309", role: "Safe Removal", pain: "Accidental clicks could remove active compliance rules without confirmation.", flow: "Confirmation modal sends DELETE /api/rules/{id}, updates config/rules.yaml, and reloads AMLEngine.", trace: "api.py: delete_rule() + static/index.html modal" },
-          { id: "dyn", group: "ENGINE & SQL", label: "Dynamic Rule Seeder", badge: "dataset_generator", x: 1015, y: 155, color: "#15803d", role: "Synthetic Match", pain: "Custom rules added during a demo produce zero alerts if the synthetic generator only emits baseline patterns.", flow: "Reads enabled custom rules from config/rules.yaml and synthesizes deterministic matching transactions.", trace: "dataset_generator.py: _build_custom_rule_rows()" },
-          { id: "flt", group: "UI & API", label: "Cascading Queue Filter", badge: "/cases?rule_id=", x: 1015, y: 345, color: "#6d28d9", role: "Triage View", pain: "Analysts testing a new rule cannot isolate its cases inside a mixed queue.", flow: "Renders rule badges per case and cascades #filter-rule dropdown selection to GET /cases?rule_id=...", trace: "static/index.html -> #filter-rule + rule badges" }
+          { id: "sch", group: "UI & API", label: "Rule Schema API", badge: "/api/rules/schema", x: 150, y: 155, color: "#0f766e", role: "Typed Contract", pain: "Free-text rule forms let users enter invalid field names or mismatched operators.", flow: "Serves field_definitions with allowed operators and enum values so the UI renders valid dropdowns.", trace: "api.py: get_rules_schema() -> field_definitions" },
+          { id: "bld", group: "UI & API", label: "Typed Rule Builder", badge: "Demo Tour Pop-Up", x: 430, y: 155, color: "#1d4ed8", role: "Authoring UI", pain: "Managers need guided rule creation without editing raw YAML files by hand.", flow: "Populates typed dropdowns (demonstrated in Demo Tour with RU/BY Outbound Wire Check) and defaults enabled: false.", trace: "static/index.html -> Create Rule modal" },
+          { id: "post", group: "GOVERNANCE", label: "Create & Toggle API", badge: "enabled: false->true", x: 710, y: 155, color: "#0369a1", role: "Safe Activation", pain: "Turning on an unreviewed rule immediately risks flooding the queue with false positives.", flow: "POST /api/rules appends with enabled: false; PATCH /api/rules/{id}/toggle activates and reloads AMLEngine.", trace: "api.py: create_rule() + toggle_rule()" },
+          { id: "put", group: "GOVERNANCE", label: "Direct Edit Lock", badge: "PUT → 405", x: 150, y: 345, color: "#b91c1c", role: "Immutability", pain: "Editing thresholds in place would change the logic behind historical examiner alerts.", flow: "PUT /api/rules/{id} returns HTTP 405 Method Not Allowed so saved rules stay immutable.", trace: "api.py: reject_rule_update() -> 405" },
+          { id: "del", group: "GOVERNANCE", label: "Delete Rule Modal", badge: "DELETE /rules/{id}", x: 430, y: 345, color: "#b45309", role: "Safe Removal", pain: "A single accidental click could remove an active compliance rule without confirmation.", flow: "Confirmation modal sends DELETE /api/rules/{id}, updates config/rules.yaml, and reloads AMLEngine.", trace: "api.py: delete_rule() + static/index.html modal" },
+          { id: "bt", group: "ENGINE & SQL", label: "Read-Only Backtest", badge: "POST /api/backtest", x: 1015, y: 155, color: "#15803d", role: "Impact Preview", pain: "Enabling a new rule blindly risks alert floods, while re-seeding fake rows after rule creation mutates historical data.", flow: "Scans pre-seeded historical transactions (including dormant RU/BY wires) while enabled: false and reports alert delta without writing to PROD tables.", trace: "api.py: run_backtest() -> engine.backtest() -> read-only delta" },
+          { id: "flt", group: "UI & API", label: "Cascading Queue Filter", badge: "/cases?rule_id=", x: 1015, y: 345, color: "#6d28d9", role: "Triage View", pain: "Without a rule filter, reviewers cannot isolate cases from one rule inside a mixed queue.", flow: "Renders rule badges per case and passes #filter-rule dropdown selections to GET /cases?rule_id=...", trace: "static/index.html -> #filter-rule + rule badges" }
         ],
         edges: [
           { id: "sch-bld", from: "sch", to: "bld", label: "typed fields" },
           { id: "bld-post", from: "bld", to: "post", label: "POST /api/rules" },
-          { id: "post-dyn", from: "post", to: "dyn", label: "enabled: true" },
-          { id: "dyn-flt", from: "dyn", to: "flt", label: "matched cases" },
+          { id: "post-bt", from: "post", to: "bt", label: "enabled: false scan" },
+          { id: "post-flt", from: "post", to: "flt", label: "enabled: true cases" },
           { id: "bld-del", from: "bld", to: "del", label: "confirm modal", warn: true },
           { id: "put-lock", from: "put", to: "del", label: "405 immutable", warn: true }
         ],
@@ -454,7 +465,7 @@
           ["PUT MUTATION", "Blocked (405)"],
           ["NEW RULE DEFAULT", "Disabled first"],
           ["CREATE STATUS", "Validated YAML"],
-          ["CUSTOM SEED", "Auto-generated"],
+          ["BACKTEST MODE", "Read-only delta"],
           ["CASE QUEUE", "Rule-filtered"]
         ]
       },
@@ -466,11 +477,11 @@
           { id: "build", label: "Feature-Branch TDD", activeEdges: ["l0-l1", "l1-l3", "l3-red", "red-grn"], stats: ["3", "0", "1–2", "100%", "PASS"] }
         ],
         nodes: [
-          { id: "l0", group: "GOVERNANCE", label: "AGENTS.md (L0)", badge: "Entry Router", x: 130, y: 230, color: "#1c1917", role: "Routing", pain: "Loading an entire repository bloats AI context and causes silent drift.", flow: "Points agents strictly to target contracts and blocks loading _archive/ or external/.", trace: "AGENTS.md -> route by task" },
-          { id: "l1", group: "GOVERNANCE", label: "CONTEXT.md (L1)", badge: "Module Boundaries", x: 410, y: 230, color: "#0369a1", role: "Contracts", pain: "Without explicit isolation rules, AI mixes SQL into ruleset.py or routes into engine.py.", flow: "Locks Owns / Isolated From boundaries across aml/db.py, normalize.py, ruleset.py, engine.py, and api.py.", trace: "CONTEXT.md -> Module Boundaries table" },
-          { id: "l3", group: "GOVERNANCE", label: "docs/ + ADRs (L3)", badge: "ADR-001..003", x: 690, y: 230, color: "#6d28d9", role: "Decisions", pain: "Reviewers ask why SQLite + RLock, zero-build HTML, and rolling SQL windows were chosen.", flow: "Loads ADR-001, ADR-002, or ADR-003 only when needed.", trace: "docs/decisions/ADR-001..003" },
-          { id: "red", group: "ENGINE & SQL", label: "Red Boundary Test", badge: "pytest -v (Red)", x: 980, y: 135, color: "#b91c1c", role: "Proof First", pain: "Coding before clarifying exact cutoffs causes off-by-one bugs.", flow: "Writes failing DAMP test at exact boundary ($10,000 CTR, naive TZ, CLOSED lock) before editing code.", trace: "git checkout -b feat/<slug> -> Red" },
-          { id: "grn", group: "ENGINE & SQL", label: "Thin Slice + Merge", badge: "Green → Review", x: 980, y: 325, color: "#15803d", role: "Ship Safe", pain: "Big edits break existing v1 tests and leave dead code behind.", flow: "Implements minimal code, runs 5-axis subagent review + simplification gate, and merges --no-ff.", trace: "pytest -v -> run_all.py -> --no-ff merge" }
+          { id: "l0", group: "GOVERNANCE", label: "AGENTS.md (L0)", badge: "Entry Router", x: 130, y: 230, color: "#1c1917", role: "Routing", pain: "Loading an entire repository wastes context window and causes accidental edits.", flow: "Points contributors only to the target contracts for the current task.", trace: "AGENTS.md -> route by task" },
+          { id: "l1", group: "GOVERNANCE", label: "CONTEXT.md (L1)", badge: "Module Boundaries", x: 410, y: 230, color: "#0369a1", role: "Contracts", pain: "Without explicit module rules, SQL queries can leak into ruleset.py or routes into engine.py.", flow: "Defines what each module owns and stays isolated from across aml/ and api.py.", trace: "CONTEXT.md -> Module Boundaries table" },
+          { id: "l3", group: "GOVERNANCE", label: "docs/ + ADRs (L3)", badge: "ADR-001..003", x: 690, y: 230, color: "#6d28d9", role: "Decisions", pain: "Reviewers need to know why SQLite + RLock, zero-build HTML, and rolling SQL windows were chosen.", flow: "Loads ADR-001, ADR-002, or ADR-003 only when that tradeoff comes up.", trace: "docs/decisions/ADR-001..003" },
+          { id: "red", group: "ENGINE & SQL", label: "Red Boundary Test", badge: "pytest -v (Red)", x: 980, y: 135, color: "#b91c1c", role: "Proof First", pain: "Writing code before pinning exact cutoffs leads to off-by-one bugs.", flow: "Writes a failing test at the exact boundary ($10,000 CTR, naive TZ, CLOSED lock) before editing code.", trace: "git checkout -b feat/<slug> -> Red" },
+          { id: "grn", group: "ENGINE & SQL", label: "Thin Slice + Merge", badge: "Green → Review", x: 980, y: 325, color: "#15803d", role: "Ship Safe", pain: "Large unreviewed edits break existing tests and leave dead code behind.", flow: "Implements minimal code, runs 5-axis review + simplification, and merges with --no-ff.", trace: "pytest -v -> run_all.py -> --no-ff merge" }
         ],
         edges: [
           { id: "l0-l1", from: "l0", to: "l1", label: "route task" },
@@ -635,7 +646,6 @@
       const sc = currentScenario();
       const node = sc.nodes.find(n => n.id === viz.selectedNodeId) || sc.nodes[0];
       viz.selectedNodeId = node.id;
-      const pts = [18, 22, 19, 25, 21, 24, 20, 26].map((v, i) => `${i * 36},${34 - v}`).join(" ");
       const scopeHtml = SCOPE_CARDS.map(c => `
         <div class="scope-card">
           <div class="scope-card-head"><span class="scope-dot" style="background:${c.color}"></span><span>${c.title}</span></div>
@@ -647,14 +657,6 @@
         <div class="insp-title">${node.label}</div>
         <p class="insp-desc"><strong>Problem solved:</strong> ${node.pain}</p>
         <p class="insp-desc"><strong>How data moves:</strong> ${node.flow}</p>
-        <div class="mini-chart-box">
-          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-muted);margin-bottom:4px">
-            <span>THROUGHPUT / HEALTH</span><span class="mono">${node.badge}</span>
-          </div>
-          <svg viewBox="0 0 260 32" style="width:100%;height:28px">
-            <polyline fill="none" stroke="${node.color}" stroke-width="2" points="${pts}" />
-          </svg>
-        </div>
         <button type="button" class="btn" id="btn-toggle-trace" style="width:100%;text-align:left">
           ${viz.showTrace ? "▾ Hide Code & Contract Trace" : "▸ Text & Code Trace"}
         </button>

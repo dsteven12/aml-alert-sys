@@ -7,8 +7,11 @@ from datetime import datetime, timedelta, timezone
 import random
 from typing import Any
 
+from aml.ruleset import evaluate_rule
+
 SAFE_COUNTRIES = ("US", "CA", "GB", "DE", "SG", "FR", "JP")
 HIGH_RISK_COUNTRIES = ("IR", "KP", "SY", "MM")
+DORMANT_CORRIDOR_COUNTRIES = ("RU", "BY")
 NORMAL_CHANNELS = ("online", "branch", "mobile", "atm")
 BASELINE_RULE_IDS = {"RULE_STRUCTURING_5D", "RULE_HIGH_RISK_JURISDICTION"}
 ENUM_FALLBACKS = {
@@ -104,6 +107,34 @@ def _build_planted_bad_actors(
             )
             tx_counter += 1
 
+    return rows
+
+
+def _build_dormant_corridor_rows(
+    rng: random.Random,
+    base_dt: datetime,
+    scale: float,
+) -> list[dict[str, Any]]:
+    """Create dormant RU/BY outbound wires that do not fire baseline rules but populate backtests."""
+    rows: list[dict[str, Any]] = []
+    dor_count = max(1, round(3 * scale)) if scale < 1 else 3
+    tx_counter = 1
+    for idx in range(1, dor_count + 1):
+        cust_id = f"CUST_DOR_{idx:02d}"
+        for step in range(2):
+            rows.append(
+                {
+                    "tx_id": f"TX_DOR_{tx_counter:05d}",
+                    "customer_id": cust_id,
+                    "timestamp": _iso_utc(base_dt + timedelta(days=15 + idx, hours=step * 8)),
+                    "tx_type": "wire",
+                    "direction": "outbound",
+                    "channel": "online",
+                    "country": DORMANT_CORRIDOR_COUNTRIES[(idx + step) % len(DORMANT_CORRIDOR_COUNTRIES)],
+                    "amount": round(rng.uniform(5200.0, 9400.0), 2),
+                }
+            )
+            tx_counter += 1
     return rows
 
 
@@ -244,8 +275,9 @@ def _apply_condition_to_template(
 def _build_custom_rule_rows(
     ruleset: dict[str, Any] | None,
     base_dt: datetime,
+    dormant_rows: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Synthesize matching transactions for any enabled custom rule not in BASELINE_RULE_IDS."""
+    """Synthesize matching transactions for enabled custom rules not already covered by dormant rows."""
     if not ruleset:
         return []
     aggregates = ruleset.get("aggregates", {})
@@ -254,6 +286,8 @@ def _build_custom_rule_rows(
 
     for rule_idx, rule in enumerate(ruleset.get("rules", []), start=1):
         if rule.get("id") in BASELINE_RULE_IDS or not rule.get("enabled", True):
+            continue
+        if dormant_rows and any(evaluate_rule(rule, row)[0] for row in dormant_rows):
             continue
         template: dict[str, Any] = {
             "customer_id": f"CUST_CUSTOM_{rule_idx:02d}",
@@ -293,9 +327,10 @@ def generate_dataset(
     base_dt = datetime(2026, 11, 15, 8, 0, 0, tzinfo=timezone.utc)
     scale = total_rows / 5000.0
 
-    # 1. Build planted bad actors, dynamic custom-rule rows, near-miss boundaries, and malformed rows.
+    # 1. Build planted bad actors, dormant corridor rows, fallback custom-rule rows, near-misses, and malformed rows.
     planted = _build_planted_bad_actors(rng, base_dt, scale)
-    custom_rows = _build_custom_rule_rows(ruleset, base_dt)
+    dormant = _build_dormant_corridor_rows(rng, base_dt, scale)
+    custom_rows = _build_custom_rule_rows(ruleset, base_dt, dormant_rows=dormant)
     near_miss_count = max(4, round(125 * scale))
     near_miss = _build_near_miss_rows(rng, base_dt, near_miss_count)
     malformed_count = max(2, round(28 * scale))
@@ -305,7 +340,7 @@ def generate_dataset(
     # 2. Fill remaining capacity with normal retail/SMB noise across 200 safe customers.
     noise_count = max(
         0,
-        total_rows - len(planted) - len(custom_rows) - len(near_miss) - len(malformed) - duplicate_count,
+        total_rows - len(planted) - len(dormant) - len(custom_rows) - len(near_miss) - len(malformed) - duplicate_count,
     )
     noise: list[dict[str, Any]] = []
     tx_types = ("ach", "card", "wire", "cash_deposit")
@@ -328,5 +363,5 @@ def generate_dataset(
     duplicates = [dict(noise[idx % len(noise)]) for idx in range(duplicate_count)] if noise else []
 
     # 4. Combine all segments and trim to exact total_rows.
-    combined = planted + custom_rows + near_miss + noise + duplicates + malformed
+    combined = planted + dormant + custom_rows + near_miss + noise + duplicates + malformed
     return combined[:total_rows]
