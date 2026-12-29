@@ -373,9 +373,9 @@ def test_api_cases_rule_id_filter_and_ui_cascading_dropdown(client) -> None:
     )
     assert filtered.status_code == 200
     cases = filtered.json()
-    assert len(cases) == 1
-    assert rule_id in cases[0]["rule_ids"]
-    assert "RU/BY High-Value Wire Filter Test" in cases[0]["rule_names"]
+    assert len(cases) == 3
+    assert all(rule_id in c["rule_ids"] for c in cases)
+    assert all("RU/BY High-Value Wire Filter Test" in c["rule_names"] for c in cases)
 
     html = test_client.get("/").text
     assert "filter-rule" in html
@@ -434,6 +434,8 @@ def test_api_serves_system_visuals_and_console_embeds_architecture_tab(client) -
     assert "Seed 42" in vis_html
     assert "Seed 202605" not in vis_html
     assert "BATCH ROWS" in vis_html
+    assert "POST /api/backtest" in vis_html
+    assert "Create & Backtest (Disabled)" in vis_html
 
     console_html = test_client.get("/").text
     assert "Pipeline Flow &amp; Architecture" in console_html
@@ -643,6 +645,68 @@ def test_ui_persona_switcher_settings_and_backtest_kpi_styles(client) -> None:
     assert "reset-db-modal-backdrop" in html
     assert ".kpi-card" in html
     assert ".kpi-value" in html
+
+
+def test_dormant_ru_by_rows_trigger_disabled_backtest_without_mutating_history(client) -> None:
+    """Verify dormant RU/BY wires let disabled-rule backtesting return hits without mutating history."""
+    test_client, _ = client
+
+    ingest_res = test_client.post("/ingest/synthetic")
+    assert ingest_res.status_code == 200
+    assert ingest_res.json()["overview"]["alerts_generated"] == 39
+    assert ingest_res.json()["overview"]["active_cases"] == 14
+
+    created = test_client.post(
+        "/api/rules",
+        json={
+            "name": "RU/BY Outbound Wire Watch",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "HIGH",
+            "logic": "ALL",
+            "conditions": [
+                {"field": "tx_type", "op": "==", "value": "wire"},
+                {"field": "direction", "op": "==", "value": "outbound"},
+                {"field": "country", "op": "in", "value": ["RU", "BY"]},
+                {"field": "amount", "op": ">=", "value": 5000},
+            ],
+        },
+    )
+    assert created.status_code == 201
+    rule_id = created.json()["rule"]["id"]
+    assert created.json()["rule"]["enabled"] is False
+
+    bt_res = test_client.post("/api/backtest", json={"rule_ids": [rule_id]})
+    assert bt_res.status_code == 200
+    bt_data = bt_res.json()
+    assert bt_data["new_hits"] == 6
+    assert bt_data["affected_customers"] == 3
+
+    after_overview = test_client.get("/overview").json()
+    assert after_overview["alerts_generated"] == 39
+    assert after_overview["active_cases"] == 14
+
+    baseline_batch = generate_dataset(total_rows=5000, seed=42)
+    enabled_ru_by_ruleset = {
+        "aggregates": {},
+        "rules": [
+            {
+                "id": rule_id,
+                "typology": "HIGH_RISK_JURISDICTION",
+                "severity": "HIGH",
+                "enabled": True,
+                "rule_version": 1,
+                "logic": "ALL",
+                "conditions": [
+                    {"field": "tx_type", "op": "==", "value": "wire"},
+                    {"field": "direction", "op": "==", "value": "outbound"},
+                    {"field": "country", "op": "in", "value": ["RU", "BY"]},
+                    {"field": "amount", "op": ">=", "value": 5000},
+                ],
+            }
+        ],
+    }
+    after_enable_batch = generate_dataset(total_rows=5000, seed=42, ruleset=enabled_ru_by_ruleset)
+    assert after_enable_batch == baseline_batch
 
 
 def test_ui_case_dossier_includes_readable_why_summary(client) -> None:
