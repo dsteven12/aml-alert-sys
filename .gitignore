@@ -7,3 +7,4 @@ __pycache__/
 *.browser-check.json
 *.delivery.json
 *.finalize*.json
+docs/learnings/

@@ -557,7 +557,7 @@
               <tr>
                 <th>Case ID</th>
                 <th>Customer</th>
-                <th>Triggered Rules &amp; Typologies</th>
+                <th>Triggered Rules</th>
                 <th>Alerts</th>
                 <th>Flagged Vol.</th>
                 <th>Assignee</th>
@@ -1284,8 +1284,9 @@
         document.getElementById("kpi-sar-sub").textContent = "Closed total: —";
         return;
       }
+      const dupes = Number(ov.duplicates_skipped || 0).toLocaleString();
       document.getElementById("kpi-tx").textContent = ov.transactions_evaluated.toLocaleString();
-      document.getElementById("kpi-tx-sub").textContent = `${ov.monitored_customers} customers · View ledger ->`;
+      document.getElementById("kpi-tx-sub").textContent = `${ov.monitored_customers} customers · ${dupes} duplicates skipped · View ledger ->`;
       document.getElementById("kpi-alerts").textContent = ov.alerts_generated.toLocaleString();
       document.getElementById("kpi-alerts-sub").textContent = `Quarantined rows: ${ov.quarantined_count}`;
       document.getElementById("kpi-active").textContent = ov.active_cases.toLocaleString();
@@ -1334,8 +1335,7 @@
           <td class="mono"><span class="sev-pill sev-${esc(c.severity)}">${esc(c.severity)}</span><div style="margin-top:4px;">${esc(c.case_id)}</div></td>
           <td class="mono">${esc(c.customer_id)}</td>
           <td>
-            <div>${c.typologies.map(t => `<span class="sev-pill sev-LOW" style="margin-right:4px;">${esc(TYPOLOGY_LABELS[t] || t)}</span>`).join("")}</div>
-            <div style="margin-top:4px;">${(c.rule_names || c.rule_ids || []).map(rn => `<span class="rule-tag">${esc(rn)}</span>`).join("")}</div>
+            <div>${(c.rule_names || c.rule_ids || []).map(rn => `<span class="rule-tag">${esc(rn)}</span>`).join("")}</div>
           </td>
           <td class="mono">${c.alert_count}</td>
           <td class="mono">${fmtMoney(c.flagged_volume)}</td>

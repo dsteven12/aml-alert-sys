@@ -1,6 +1,6 @@
-"""Run the AML Transaction Monitoring pipeline from the command line or start the Analyst Console server.
+"""Run the AML Transaction Monitoring pipeline from the command line and optionally start the Analyst Console server.
 
-Supports `python run_all.py` for end-to-end verification and `python run_all.py --serve` for the web UI.
+Supports `python run_all.py` for end-to-end verification and `python run_all.py --serve` to run verification before starting the web UI.
 """
 
 import argparse
@@ -37,14 +37,18 @@ def run_cli_verification() -> int:
     return result.returncode
 
 
-def main() -> int:
-    """Parse CLI arguments and either run verification or launch the uvicorn Analyst Console."""
+def main(argv: list[str] | None = None) -> int:
+    """Parse CLI arguments, run verification, and optionally start the uvicorn Analyst Console."""
     parser = argparse.ArgumentParser(description="AML Transaction Monitoring Engine Runner")
     parser.add_argument("--serve", action="store_true", help="Start the FastAPI BSA Analyst Console server")
     parser.add_argument("--seed", action="store_true", help="Seed aml.db with 5,000 synthetic rows before serving")
     parser.add_argument("--host", default="127.0.0.1", help="Server bind host")
     parser.add_argument("--port", type=int, default=8000, help="Server bind port")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    rc = run_cli_verification()
+    if rc != 0:
+        return rc
 
     if args.serve:
         if args.seed:
@@ -56,7 +60,7 @@ def main() -> int:
         uvicorn.run("api:create_app", factory=True, host=args.host, port=args.port, reload=False)
         return 0
 
-    return run_cli_verification()
+    return rc
 
 
 if __name__ == "__main__":

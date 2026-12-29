@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 import api
+import run_all
 from aml.dataset_generator import generate_dataset
 from aml.engine import AMLEngine
 
@@ -57,11 +58,13 @@ def test_api_overview_empty_state_then_synthetic_ingest_and_reset(client) -> Non
     empty_overview = test_client.get("/overview")
     assert empty_overview.status_code == 200
     assert empty_overview.json()["has_run"] is False
+    assert empty_overview.json()["duplicates_skipped"] == 0
 
     ingest_res = test_client.post("/ingest/synthetic")
     assert ingest_res.status_code == 200
     overview = ingest_res.json()["overview"]
     assert overview["has_run"] is True
+    assert overview["duplicates_skipped"] == 10
     assert overview["alerts_generated"] == 39
     assert overview["active_cases"] == 14
     assert overview["quarantined_count"] >= 25
@@ -73,6 +76,38 @@ def test_api_overview_empty_state_then_synthetic_ingest_and_reset(client) -> Non
     reset_res = test_client.post("/api/reset")
     assert reset_res.status_code == 200
     assert reset_res.json()["overview"]["has_run"] is False
+    assert reset_res.json()["overview"]["duplicates_skipped"] == 0
+
+
+def test_api_overview_tracks_replayed_duplicates_and_ui_displays_count(client) -> None:
+    """Verify replayed transactions increment duplicates_skipped in /overview and render in the UI."""
+    test_client, _ = client
+    tx = [
+        {
+            "tx_id": "TX_DUP_1",
+            "customer_id": "CUST_DUP_1",
+            "timestamp": "2026-12-14T10:00:00Z",
+            "tx_type": "ach",
+            "direction": "inbound",
+            "channel": "online",
+            "country": "US",
+            "amount": 100.0,
+        }
+    ]
+
+    first = test_client.post("/ingest", json=tx)
+    assert first.status_code == 200
+    assert first.json()["overview"]["transactions_evaluated"] == 1
+    assert first.json()["overview"]["duplicates_skipped"] == 0
+
+    replay = test_client.post("/ingest", json=tx)
+    assert replay.status_code == 200
+    assert replay.json()["overview"]["transactions_evaluated"] == 1
+    assert replay.json()["overview"]["duplicates_skipped"] == 1
+
+    html = test_client.get("/").text
+    assert "duplicates_skipped" in html
+    assert "duplicates skipped" in html
 
 
 def test_api_rules_schema_create_toggle_and_immutability(client) -> None:
@@ -730,3 +765,76 @@ def test_ui_decision_pipeline_has_guarantees_and_before_after_transforms(client)
     assert "BEFORE" in html
     assert "AFTER" in html
     assert "data-stage-jump" in html
+
+
+def test_run_all_serve_runs_cli_verification_before_uvicorn(monkeypatch) -> None:
+    """Verify run_all.main(['--serve']) runs CLI verification before starting uvicorn."""
+    calls: list[str] = []
+
+    def fake_verify() -> int:
+        calls.append("verify")
+        return 0
+
+    def fake_uvicorn_run(*args, **kwargs) -> None:
+        calls.append("uvicorn")
+
+    monkeypatch.setattr(run_all, "run_cli_verification", fake_verify)
+    monkeypatch.setattr(run_all.uvicorn, "run", fake_uvicorn_run)
+
+    rc = run_all.main(["--serve"])
+    assert rc == 0
+    assert calls == ["verify", "uvicorn"]
+
+
+def test_run_all_serve_aborts_if_cli_verification_fails(monkeypatch) -> None:
+    """Verify run_all.main(['--serve']) stops without starting uvicorn when verification fails."""
+    uvicorn_called = False
+
+    def fake_verify() -> int:
+        return 1
+
+    def fake_uvicorn_run(*args, **kwargs) -> None:
+        nonlocal uvicorn_called
+        uvicorn_called = True
+
+    monkeypatch.setattr(run_all, "run_cli_verification", fake_verify)
+    monkeypatch.setattr(run_all.uvicorn, "run", fake_uvicorn_run)
+
+    rc = run_all.main(["--serve"])
+    assert rc == 1
+    assert uvicorn_called is False
+
+
+def test_api_patch_case_includes_contributing_transactions(client) -> None:
+    """Verify PATCH /cases/{case_id} attaches contributing_transactions to every alert."""
+    test_client, _ = client
+    ingest_res = test_client.post(
+        "/ingest",
+        json=[
+            {
+                "tx_id": "TX_PATCH_CONTRIB_1",
+                "customer_id": "CUST_PATCH_CONTRIB",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 2500.0,
+            }
+        ],
+    )
+    assert ingest_res.status_code == 200
+
+    case_id = test_client.get("/cases").json()[0]["case_id"]
+    patch_res = test_client.patch(
+        f"/cases/{case_id}",
+        json={"status": "CLOSED", "disposition": "CLOSED_NO_ACTION", "notes": "Reviewed"},
+    )
+    assert patch_res.status_code == 200
+    dossier = patch_res.json()
+    assert dossier["status"] == "CLOSED"
+    assert len(dossier["alerts"]) == 1
+    for alert in dossier["alerts"]:
+        expected_ids = alert["evidence"]["contributing_tx_ids"]
+        actual_ids = [tx["tx_id"] for tx in alert["contributing_transactions"]]
+        assert actual_ids == expected_ids

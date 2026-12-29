@@ -270,7 +270,6 @@
           <button type="button" class="pill-btn" data-scenario="arch">0. Full Architecture</button>
           <button type="button" class="pill-btn active" data-scenario="dataflow">1. UI → Backend Flow</button>
           <button type="button" class="pill-btn" data-scenario="rules">2. Dynamic Rules &amp; Queue</button>
-          <button type="button" class="pill-btn" data-scenario="icm">3. ICM &amp; Live Slice</button>
         </div>
       </div>
       <div class="controls">
@@ -467,34 +466,6 @@
           ["CREATE STATUS", "Validated YAML"],
           ["BACKTEST MODE", "Read-only delta"],
           ["CASE QUEUE", "Rule-filtered"]
-        ]
-      },
-      icm: {
-        title: "ICM Context Routing & Live-Change Loop",
-        summary: "Illustrates how AGENTS.md -> CONTEXT.md -> docs/decisions/ keeps changes bounded and verified during feature-branch TDD.",
-        defaultView: { x: 0, y: 20, w: 1120, h: 430 },
-        variants: [
-          { id: "build", label: "Feature-Branch TDD", activeEdges: ["l0-l1", "l1-l3", "l3-red", "red-grn"], stats: ["3", "0", "1–2", "100%", "PASS"] }
-        ],
-        nodes: [
-          { id: "l0", group: "GOVERNANCE", label: "AGENTS.md (L0)", badge: "Entry Router", x: 130, y: 230, color: "#1c1917", role: "Routing", pain: "Loading an entire repository wastes context window and causes accidental edits.", flow: "Points contributors only to the target contracts for the current task.", trace: "AGENTS.md -> route by task" },
-          { id: "l1", group: "GOVERNANCE", label: "CONTEXT.md (L1)", badge: "Module Boundaries", x: 410, y: 230, color: "#0369a1", role: "Contracts", pain: "Without explicit module rules, SQL queries can leak into ruleset.py or routes into engine.py.", flow: "Defines what each module owns and stays isolated from across aml/ and api.py.", trace: "CONTEXT.md -> Module Boundaries table" },
-          { id: "l3", group: "GOVERNANCE", label: "docs/ + ADRs (L3)", badge: "ADR-001..003", x: 690, y: 230, color: "#6d28d9", role: "Decisions", pain: "Reviewers need to know why SQLite + RLock, zero-build HTML, and rolling SQL windows were chosen.", flow: "Loads ADR-001, ADR-002, or ADR-003 only when that tradeoff comes up.", trace: "docs/decisions/ADR-001..003" },
-          { id: "red", group: "ENGINE & SQL", label: "Red Boundary Test", badge: "pytest -v (Red)", x: 980, y: 135, color: "#b91c1c", role: "Proof First", pain: "Writing code before pinning exact cutoffs leads to off-by-one bugs.", flow: "Writes a failing test at the exact boundary ($10,000 CTR, naive TZ, CLOSED lock) before editing code.", trace: "git checkout -b feat/<slug> -> Red" },
-          { id: "grn", group: "ENGINE & SQL", label: "Thin Slice + Merge", badge: "Green → Review", x: 980, y: 325, color: "#15803d", role: "Ship Safe", pain: "Large unreviewed edits break existing tests and leave dead code behind.", flow: "Implements minimal code, runs 5-axis review + simplification, and merges with --no-ff.", trace: "pytest -v -> run_all.py -> --no-ff merge" }
-        ],
-        edges: [
-          { id: "l0-l1", from: "l0", to: "l1", label: "route task" },
-          { id: "l1-l3", from: "l1", to: "l3", label: "on-demand ADR" },
-          { id: "l3-red", from: "l3", to: "red", label: "cutoff spec", labelT: 0.5 },
-          { id: "red-grn", from: "red", to: "grn", label: "TDD + review" }
-        ],
-        telemetryLabels: [
-          ["ICM LAYERS", "L0 / L1 / L3"],
-          ["ARCHIVE LEAKS", "Isolated"],
-          ["LIVE SLICES", "Micro-sliced"],
-          ["TEST PASS RATE", "Boundary-proven"],
-          ["REVIEW GATE", "5-axis + simplify"]
         ]
       }
     };

@@ -126,6 +126,9 @@ def _compute_overview(engine: AMLEngine) -> dict[str, Any]:
     with engine.lock:
         run_count = engine.conn.execute("SELECT COUNT(*) FROM ingest_runs").fetchone()[0]
         tx_count = engine.conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+        duplicates_skipped = engine.conn.execute(
+            "SELECT COALESCE(SUM(duplicates_skipped), 0) FROM ingest_runs"
+        ).fetchone()[0]
         quarantined_count = engine.conn.execute(
             "SELECT COUNT(*) FROM quarantined_transactions"
         ).fetchone()[0]
@@ -150,6 +153,7 @@ def _compute_overview(engine: AMLEngine) -> dict[str, Any]:
         return {
             "has_run": run_count > 0,
             "transactions_evaluated": tx_count,
+            "duplicates_skipped": duplicates_skipped,
             "quarantined_count": quarantined_count,
             "alerts_generated": alerts_count,
             "active_cases": open_cases + in_review_cases,
@@ -278,6 +282,23 @@ def _validate_new_rule_payload(payload: dict[str, Any], existing_ids: set[str]) 
         "logic": logic,
         "conditions": cleaned_conditions,
     }
+
+
+def _attach_contributing_transactions(engine: AMLEngine, dossier: dict[str, Any]) -> dict[str, Any]:
+    """Attach ordered contributing transaction rows to each alert in a case dossier."""
+    with engine.lock:
+        for alert in dossier["alerts"]:
+            tx_ids = alert["evidence"].get("contributing_tx_ids", [])
+            if tx_ids:
+                placeholders = ",".join("?" for _ in tx_ids)
+                tx_rows = engine.conn.execute(
+                    f"SELECT * FROM transactions WHERE tx_id IN ({placeholders}) ORDER BY timestamp ASC",
+                    tx_ids,
+                ).fetchall()
+                alert["contributing_transactions"] = [dict(row) for row in tx_rows]
+            else:
+                alert["contributing_transactions"] = []
+    return dossier
 
 
 def create_app(
@@ -473,29 +494,18 @@ def create_app(
     @app.get("/cases/{case_id}")
     def get_case_route(case_id: str) -> dict[str, Any]:
         dossier = engine.get_case(case_id)
-        with engine.lock:
-            for alert in dossier["alerts"]:
-                tx_ids = alert["evidence"].get("contributing_tx_ids", [])
-                if tx_ids:
-                    placeholders = ",".join("?" for _ in tx_ids)
-                    tx_rows = engine.conn.execute(
-                        f"SELECT * FROM transactions WHERE tx_id IN ({placeholders}) ORDER BY timestamp ASC",
-                        tx_ids,
-                    ).fetchall()
-                    alert["contributing_transactions"] = [dict(row) for row in tx_rows]
-                else:
-                    alert["contributing_transactions"] = []
-        return dossier
+        return _attach_contributing_transactions(engine, dossier)
 
     @app.patch("/cases/{case_id}")
     def patch_case_route(case_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        return engine.update_case(
+        dossier = engine.update_case(
             case_id=case_id,
             status=payload.get("status"),
             assignee=payload.get("assignee"),
             disposition=payload.get("disposition"),
             notes=payload.get("notes"),
         )
+        return _attach_contributing_transactions(engine, dossier)
 
     @app.post("/ingest")
     def ingest_batch(rows: list[dict[str, Any]] = Body(...)) -> dict[str, Any]:
