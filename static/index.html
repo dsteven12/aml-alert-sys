@@ -271,6 +271,43 @@
     .sev-MEDIUM { background: #eff6ff; color: var(--blue); }
     .sev-LOW { background: var(--surface-muted); color: var(--text-muted); }
     .sev-PASS { background: var(--green-bg); color: var(--green); }
+    .why-summary-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--blue);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+    .why-alert-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 8px;
+    }
+    .why-alert-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .why-alert-text {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+      margin: 0 0 6px;
+    }
+    .why-alert-meta {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+    }
     .drawer-backdrop {
       position: fixed;
       inset: 0;
@@ -484,7 +521,7 @@
                 <th>Flagged Vol.</th>
                 <th>Assignee</th>
                 <th>Status / Disposition</th>
-                <th>Last Alert</th>
+                <th>Case Opened</th>
               </tr>
             </thead>
             <tbody id="cases-tbody"></tbody>
@@ -1263,7 +1300,10 @@
           <td class="mono">${fmtMoney(c.flagged_volume)}</td>
           <td>${esc(c.assignee || "Unassigned")}</td>
           <td>${esc(labelTerm(c.disposition || c.status))}</td>
-          <td class="mono" style="font-size:12px;">${esc(fmtTimestamp(c.last_alert_at))}</td>
+          <td class="mono" style="font-size:12px;">
+            <div>${esc(fmtTimestamp(c.created_at))}</div>
+            ${c.last_alert_at && c.last_alert_at !== c.created_at ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Last alert: ${esc(fmtTimestamp(c.last_alert_at))}</div>` : ""}
+          </td>
         </tr>
       `).join("");
       tbody.querySelectorAll("tr[data-case-id]").forEach(tr => {
@@ -1278,7 +1318,7 @@
         state.drawerTab = "triage";
         state.txFilter = "ALL";
         document.getElementById("drawer-title").textContent = `${d.case_id} · ${d.severity}`;
-        document.getElementById("drawer-sub").textContent = `Customer ${d.customer_id} · ${d.alerts.length} alert(s)`;
+        document.getElementById("drawer-sub").textContent = `Customer ${d.customer_id} · ${d.alerts.length} alert(s) · Opened ${fmtTimestamp(d.created_at)}`;
         document.getElementById("tab-btn-evidence").textContent = `Rule Evidence (${d.alerts.length})`;
         document.getElementById("tab-btn-txs").textContent = `Transactions (${d.transactions.length})`;
         renderDrawerBody();
@@ -1288,20 +1328,102 @@
       }
     }
 
+    function getRuleMeta(ruleId) {
+      const rules = (state.rulesData && state.rulesData.ruleset) || [];
+      const match = rules.find(r => r.id === ruleId);
+      return match ? { name: match.name || ruleId, typology: match.typology || "" } : { name: ruleId, typology: "" };
+    }
+
+    function describeConditionPlain(cr) {
+      const fieldNames = {
+        tx_type: "transaction type",
+        direction: "direction",
+        channel: "channel",
+        country: "country",
+        amount: "amount",
+        structuring_tx_count_5d: "5-day structuring count"
+      };
+      const label = fieldNames[cr.field] || cr.field;
+      const isAmount = cr.field === "amount";
+      const fmtVal = (v) => {
+        if (Array.isArray(v)) return v.map(labelTerm).join(", ");
+        if (isAmount && typeof v === "number") return fmtMoney(v);
+        if (isAmount && v !== null && v !== "" && !Number.isNaN(Number(v))) return fmtMoney(Number(v));
+        return labelTerm(v);
+      };
+      return `${label} ${cr.op} ${fmtVal(cr.value)} (observed ${fmtVal(cr.actual)})`;
+    }
+
+    function summarizeAlertBreach(a) {
+      const meta = getRuleMeta(a.rule_id);
+      const txs = a.contributing_transactions || [];
+      const triggerTx = txs.find(tx => tx.tx_id === a.tx_id) || txs[0] || null;
+      const conds = (a.evidence && a.evidence.condition_results) || [];
+      const passed = conds.filter(cr => cr.passed);
+      const amountCond = passed.find(cr => cr.field === "amount");
+      const countCond = passed.find(cr => cr.field === "structuring_tx_count_5d");
+      const countryCond = passed.find(cr => cr.field === "country");
+
+      if (meta.typology === "HIGH_RISK_JURISDICTION" && triggerTx) {
+        const dir = labelTerm(triggerTx.direction);
+        const type = labelTerm(triggerTx.tx_type);
+        const country = labelTerm(triggerTx.country);
+        const amt = fmtMoney(triggerTx.amount);
+        const thresh = amountCond ? ` (${amountCond.op} ${fmtMoney(amountCond.value)})` : "";
+        return `${dir} ${type} of ${amt} to ${country} triggered the high-risk corridor threshold${thresh}.`;
+      }
+
+      if (meta.typology === "STRUCTURING" && triggerTx) {
+        const amt = fmtMoney(triggerTx.amount);
+        const count = countCond ? countCond.actual : (a.evidence.contributing_tx_ids || []).length;
+        const req = countCond ? `threshold: ${countCond.op} ${countCond.value}` : "rolling 5-day window";
+        return `Cash deposit of ${amt} brought the 5-day rolling count to ${count} deposits ($8,000-$9,999.99 ${req}).`;
+      }
+
+      const prefix = triggerTx
+        ? `${labelTerm(triggerTx.direction)} ${labelTerm(triggerTx.tx_type)} of ${fmtMoney(triggerTx.amount)} (${labelTerm(triggerTx.country)}) `
+        : `Alert `;
+      const list = (passed.length ? passed : conds).map(describeConditionPlain).join("; ");
+      return `${prefix}matched ${passed.length || conds.length} rule condition(s): ${list || "threshold met"}.`;
+    }
+
+    function summarizeCaseWhy(d) {
+      const alerts = d.alerts || [];
+      if (!alerts.length) return `No alerts are attached to this case for ${d.customer_id}.`;
+      const ruleNames = [...new Set(alerts.map(a => getRuleMeta(a.rule_id).name))];
+      const totalVol = alerts.reduce((sum, a) => {
+        const triggerTx = (a.contributing_transactions || []).find(tx => tx.tx_id === a.tx_id);
+        return sum + Number((triggerTx && triggerTx.amount) || 0);
+      }, 0);
+      const alertWord = alerts.length === 1 ? "alert" : "alerts";
+      const ruleText = ruleNames.join(" and ");
+      return `${d.severity} case opened for ${d.customer_id} with ${alerts.length} ${alertWord} totaling ${fmtMoney(totalVol)} in flagged trigger volume. Activity matched: ${ruleText}.`;
+    }
+
     function renderTriageTab(d, body) {
       const isClosed = d.status === "CLOSED";
       const dis = isClosed ? "disabled" : "";
       body.innerHTML = `
         <h4 style="margin:0 0 8px;">Why this case was opened</h4>
-        ${d.alerts.map(a => `
-          <div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
-            <div>
-              <strong>${esc(a.rule_id)}</strong>
-              <div class="mono" style="font-size:12px;color:var(--text-muted);">Trigger tx: ${esc(a.tx_id)} · Contributing: ${(a.evidence.contributing_tx_ids || []).length}</div>
+        <div class="why-summary-box">${esc(summarizeCaseWhy(d))}</div>
+        ${d.alerts.map(a => {
+          const meta = getRuleMeta(a.rule_id);
+          const triggerTx = (a.contributing_transactions || []).find(tx => tx.tx_id === a.tx_id);
+          const when = fmtTimestamp((triggerTx && triggerTx.timestamp) || a.created_at);
+          return `
+            <div class="why-alert-card">
+              <div class="why-alert-head">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong>${esc(meta.name)}</strong>
+                  <span class="sev-pill sev-${esc(a.severity)}">${esc(a.severity)}</span>
+                </div>
+                <button class="btn btn-sm" data-jump-evidence="1">Inspect breach &nearr;</button>
+              </div>
+              <p class="why-alert-text">${esc(summarizeAlertBreach(a))}</p>
+              <div class="why-alert-meta">${esc(a.rule_id)} · Trigger tx ${esc(a.tx_id)} · ${esc(when)} · Contributing: ${(a.evidence.contributing_tx_ids || []).length}</div>
             </div>
-            <button class="btn btn-sm" data-jump-evidence="1">Inspect breach &nearr;</button>
-          </div>
-        `).join("")}
+          `;
+        }).join("")}
         <h4 style="margin:16px 0 8px;">Analyst disposition</h4>
         ${isClosed ? `<div class="status-banner" style="margin-bottom:10px;">This case is closed and cannot be reopened. New alerts for this customer open a fresh case.</div>` : ""}
         <div class="card">
