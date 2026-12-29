@@ -643,3 +643,13 @@ def test_ui_persona_switcher_settings_and_backtest_kpi_styles(client) -> None:
     assert "reset-db-modal-backdrop" in html
     assert ".kpi-card" in html
     assert ".kpi-value" in html
+
+
+def test_ui_case_dossier_includes_readable_why_summary(client) -> None:
+    """Verify Case Dossier renders a plain-English Why summary and per-alert breach narratives."""
+    test_client, _ = client
+    html = test_client.get("/").text
+
+    assert "why-summary-box" in html
+    assert "summarizeCaseWhy" in html
+    assert "summarizeAlertBreach" in html
