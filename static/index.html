@@ -361,17 +361,58 @@
       border: 1px solid var(--border);
       background: var(--surface);
       border-radius: 10px;
-      padding: 14px;
+      padding: 16px;
       text-align: left;
       cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
+    .stage-node:hover { border-color: var(--blue); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08); }
     .stage-node.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .stage-kicker { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+    .stage-node.active .stage-kicker { color: #cbd5e1; }
+    .stage-title { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+    .stage-meta { font-size: 12px; font-family: var(--mono); color: var(--text-secondary); }
+    .stage-node.active .stage-meta { color: #e2e8f0; }
+    .pipeline-focus-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .pipeline-detail-row { margin-bottom: 8px; line-height: 1.45; }
+    .transform-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .transform-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .transform-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text);
+    }
     .stage-arrow { color: var(--text-muted); font-weight: 700; text-align: center; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     @media (max-width: 900px) {
       .pipeline-grid { grid-template-columns: 1fr; }
       .stage-arrow { display: none; }
       .two-col { grid-template-columns: 1fr; }
+      .transform-grid { grid-template-columns: 1fr; }
       .settings-grid { grid-template-columns: 1fr; }
       .cond-row { grid-template-columns: 1fr; }
     }
@@ -533,8 +574,8 @@
       <section id="view-pipeline" class="hidden">
         <div class="toolbar">
           <div>
-            <h2 style="margin:0 0 4px;font-size:18px;">Pipeline Flow &amp; Architecture</h2>
-            <div style="color:var(--text-muted);font-size:13px;">Inspect each deterministic stage and the live system architecture explorer.</div>
+            <h2 style="margin:0 0 4px;font-size:18px;">Decision Pipeline Architecture</h2>
+            <div style="color:var(--text-muted);font-size:13px;">Select any stage node to inspect input contracts, guarantees, and concrete payload transformations.</div>
           </div>
           <div class="pill-group" id="pipeline-subtabs">
             <button class="pill active" data-psubtab="flow">Decision Pipeline</button>
@@ -1746,31 +1787,109 @@
 
     function renderPipeline() {
       const ov = state.overview || {};
+      const activeRules = ((state.rulesData && state.rulesData.ruleset) || []).filter(r => r.enabled !== false).length;
+      const hashShort = ov.ruleset_hash ? ov.ruleset_hash.slice(0, 8) : "—";
       const stages = [
-        { title: "Stage 01: Ingest, Normalize & Quarantine", count: ov.has_run ? `${ov.transactions_evaluated} valid / ${ov.quarantined_count} quarantined` : "—", inC: "Raw JSON array", outC: "UTC (+00:00) rows + quarantine", mech: "Normalizes casing, converts offsets to UTC, and isolates naive timestamps or invalid amounts." },
-        { title: "Stage 02: Rolling Window Aggregates", count: ov.has_run ? "5-day [T - 5d, T]" : "—", inC: "Customer UTC ledger", outC: "count, sum, ratio metrics", mech: "Queries indexed (customer_id, timestamp) inclusive bounds while excluding $10,000 CTR deposits." },
-        { title: "Stage 03: YAML Rule Evaluation", count: ov.has_run ? `${ov.alerts_generated} alerts` : "—", inC: "Transaction + metrics", outC: "alerts.evidence_json", mech: "Evaluates every condition without short-circuiting and stamps ruleset_hash on every alert." },
-        { title: "Stage 04: Alert & Case Routing", count: ov.has_run ? `${ov.active_cases} active cases` : "—", inC: "Triggered alerts", outC: "Severity-ranked cases", mech: "Groups alerts by customer_id into OPEN or IN_REVIEW cases without reopening CLOSED cases." }
+        {
+          kicker: "Stage 01",
+          shortTitle: "Ingest, Normalize & Quarantine",
+          title: "Stage 01: Ingest, Normalize & Quarantine",
+          meta: ov.has_run ? `${ov.transactions_evaluated.toLocaleString()} stored · ${ov.quarantined_count.toLocaleString()} quarantined` : "Run pipeline to populate",
+          linkLabel: "Open Quarantine & API",
+          linkView: "quarantine",
+          inC: "Raw JSON transaction batch (POST /ingest or synthetic seed=42).",
+          outC: "Canonical UTC (+00:00) rows in transactions + rejected rows in quarantined_transactions.",
+          guarantee: "ON CONFLICT(tx_id) DO NOTHING prevents duplicate rows on replay; naive timestamps and bool/non-positive amounts are isolated without halting valid rows.",
+          mech: "aml/normalize.py aligns timezone offsets to UTC and normalizes field casing before aml/db.py writes inside engine.lock.",
+          before: '{"tx_id":"TX_BAD_01","timestamp":"2026-12-14T10:05:00","amount":500}',
+          after: 'Quarantined with reason "timestamp must include timezone offset" while valid batch rows continue.'
+        },
+        {
+          kicker: "Stage 02",
+          shortTitle: "Rolling Window Aggregates",
+          title: "Stage 02: Rolling Window Aggregates",
+          meta: "5-day [T - 5d, T] SQLite index",
+          linkLabel: "Open Transactions",
+          linkView: "transactions",
+          inC: "Sorted UTC customer transaction ledger indexed by (customer_id, timestamp).",
+          outC: "Per-transaction rolling metrics (structuring_tx_count_5d, count/sum/ratio) with contributing_tx_ids.",
+          guarantee: "Parameterized SQLite range queries enforce exact inclusive [T - window_days, T] bounds and exclude exact $10,000 CTR deposits.",
+          mech: "aml/engine.py computes window aggregates directly from SQLite so every historical threshold check is deterministic and reproducible.",
+          before: "Customer CUST_STR_01 deposits $9,100 cash (3rd cash deposit in 5 days; 4th deposit of $10,000 excluded as CTR).",
+          after: "structuring_tx_count_5d = 3 with contributing_tx_ids linked to all 3 qualifying deposits."
+        },
+        {
+          kicker: "Stage 03",
+          shortTitle: "YAML Rule Evaluation",
+          title: "Stage 03: YAML Rule Evaluation",
+          meta: `${activeRules} active rules · SHA-256 ${hashShort}`,
+          linkLabel: "Open Rules",
+          linkView: "rules",
+          inC: "Normalized transaction + computed window metrics + validated config/rules.yaml.",
+          outC: "Full-pass alerts.evidence_json with condition_results and canonical SHA-256 ruleset_hash.",
+          guarantee: "evaluate_rule() checks every condition without short-circuiting; existing rules are immutable (PUT returns 405).",
+          mech: "aml/ruleset.py validates operators and hashes the ruleset with SHA-256 so every alert records exact pass/fail proof.",
+          before: "Outbound wire $5,400 to IR evaluated against RULE_HIGH_RISK_JURISDICTION (country in [IR,KP,SY,MM] AND amount >= 1000).",
+          after: "Triggered alert stamped with ruleset_hash and full condition_results (both conditions passed)."
+        },
+        {
+          kicker: "Stage 04",
+          shortTitle: "Alert & Case Routing",
+          title: "Stage 04: Alert & Case Routing",
+          meta: ov.has_run ? `${ov.alerts_generated.toLocaleString()} alerts \u2192 ${ov.active_cases.toLocaleString()} active cases` : "Run pipeline to populate",
+          linkLabel: "Open Case Queue",
+          linkView: "cases",
+          inC: "Triggered rule hit + immutable evidence_json snapshot.",
+          outC: "Version-scoped ALT_<rule_id>_v<ver>_<tx_id> alert row and severity-ranked customer case.",
+          guarantee: "CLOSED cases never auto-reopen and require an approved closing disposition (CLOSED_NO_ACTION or SAR_ESCALATED).",
+          mech: "aml/engine.py groups alerts into one OPEN or IN_REVIEW case per customer and escalates case severity automatically.",
+          before: "Customer CUST_MULTI_01 triggers HIGH structuring alert, then CRITICAL high-risk jurisdiction wire.",
+          after: "Single active customer case escalated from HIGH -> CRITICAL with audit-proof alert snapshots."
+        }
       ];
       document.getElementById("pipeline-stages").innerHTML = stages.map((s, i) => `
         <button class="stage-node ${state.pipelineStage === i ? "active" : ""}" data-stage="${i}">
-          <div style="font-weight:700;font-size:13px;">${esc(s.title)}</div>
-          <div class="mono" style="font-size:12px;margin-top:6px;opacity:0.85;">${esc(s.count)}</div>
+          <div class="stage-kicker">${esc(s.kicker)}</div>
+          <div class="stage-title">${esc(s.shortTitle)}</div>
+          <div class="stage-meta">${esc(s.meta)}</div>
         </button>
         ${i < 3 ? '<div class="stage-arrow">&rarr;</div>' : ""}
       `).join("");
       const cur = stages[state.pipelineStage];
       document.getElementById("pipeline-focus").innerHTML = `
-        <h3 style="margin:0 0 10px;">${esc(cur.title)}</h3>
+        <div class="pipeline-focus-head">
+          <h3 style="margin:0;font-size:16px;">${esc(cur.title)}</h3>
+          <button type="button" class="btn btn-sm" data-stage-jump="${esc(cur.linkView)}">${esc(cur.linkLabel)} &nearr;</button>
+        </div>
         <div class="two-col">
           <div>
-            <div><strong>Input Contract:</strong> ${esc(cur.inC)}</div>
-            <div style="margin-top:6px;"><strong>Output Artifact:</strong> ${esc(cur.outC)}</div>
+            <div class="pipeline-detail-row"><strong>Input Contract:</strong> ${esc(cur.inC)}</div>
+            <div class="pipeline-detail-row"><strong>Output Artifact:</strong> ${esc(cur.outC)}</div>
+            <div class="pipeline-detail-row"><strong>Key Guarantee:</strong> ${esc(cur.guarantee)}</div>
           </div>
-          <div><strong>Operational Mechanics:</strong> ${esc(cur.mech)}</div>
+          <div>
+            <div class="pipeline-detail-row"><strong>Operational Mechanics:</strong> ${esc(cur.mech)}</div>
+            <div class="transform-grid">
+              <div>
+                <div class="transform-label">BEFORE</div>
+                <div class="transform-box">${esc(cur.before)}</div>
+              </div>
+              <div>
+                <div class="transform-label">AFTER</div>
+                <div class="transform-box">${esc(cur.after)}</div>
+              </div>
+            </div>
+          </div>
         </div>
       `;
       document.querySelectorAll("[data-stage]").forEach(b => b.addEventListener("click", () => { state.pipelineStage = Number(b.dataset.stage); renderPipeline(); }));
+      document.querySelectorAll("[data-stage-jump]").forEach(b => b.addEventListener("click", () => {
+        const targetView = b.dataset.stageJump;
+        if (!PERSONAS[state.persona].allowedViews.includes(targetView)) {
+          setPersona(VIEW_MIN_PERSONA[targetView] || "engineering", { skipRoute: true });
+        }
+        switchView(targetView);
+      }));
     }
 
     async function populateDemoRuleExample(withConditions) {
