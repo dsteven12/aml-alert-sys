@@ -1,4 +1,4 @@
-# aml-alert-system_v2
+# aml-alert-sys
 
 AML transaction monitoring engine with declarative YAML rules, rolling SQLite windows, case workflow, and FastAPI Analyst Console.
 

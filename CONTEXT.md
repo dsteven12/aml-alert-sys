@@ -1,10 +1,10 @@
 ---
-title: "aml-alert-system_v2"
+title: "aml-alert-sys"
 description: "AML transaction monitoring engine with declarative YAML rules, rolling SQLite windows, case workflow, and FastAPI Analyst Console."
 status: active
 ---
 
-# aml-alert-system_v2 - Architecture & Module Contracts
+# aml-alert-sys - Architecture & Module Contracts
 
 Transaction monitoring engine that normalizes batches, evaluates YAML rules over rolling SQLite windows, routes customer cases, and serves a browser-based BSA Analyst Console.
 
