@@ -1844,7 +1844,7 @@
           linkLabel: "Open Case Queue",
           linkView: "cases",
           inC: "Triggered rule hit + immutable evidence_json snapshot.",
-          outC: "Version-scoped ALT_<rule_id>_v<ver>_<tx_id> alert row and severity-ranked customer case.",
+          outC: "Version-scoped ALT_<rule_id>_v<ver>_<tx_id> alert row and customer case sorted by severity, earliest opened (FinCEN 30-day SLA), and flagged volume.",
           guarantee: "CLOSED cases never auto-reopen and require an approved closing disposition (CLOSED_NO_ACTION or SAR_ESCALATED).",
           mech: "aml/engine.py groups alerts into one OPEN or IN_REVIEW case per customer and escalates case severity automatically.",
           before: "Customer CUST_MULTI_01 triggers HIGH structuring alert, then CRITICAL high-risk jurisdiction wire.",
