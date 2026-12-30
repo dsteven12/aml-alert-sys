@@ -8,3 +8,4 @@ __pycache__/
 *.delivery.json
 *.finalize*.json
 docs/learnings/
+docs/change-spec.html
