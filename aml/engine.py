@@ -223,7 +223,9 @@ class AMLEngine:
         """Assemble one alert row with a self-contained evidence_json snapshot."""
         assert self.ruleset_hash is not None
         rule_version = int(rule.get("rule_version", 1))
+        ruleset_version = str((self.ruleset or {}).get("version", "1.0.0"))
         evidence = {
+            "ruleset_version": ruleset_version,
             "ruleset_hash": self.ruleset_hash,
             "rule_version": rule_version,
             "rule_conditions": rule["conditions"],

@@ -469,8 +469,9 @@ def test_api_serves_system_visuals_and_console_embeds_architecture_tab(client) -
     assert "Seed 42" in vis_html
     assert "Seed 202605" not in vis_html
     assert "BATCH ROWS" in vis_html
-    assert "POST /api/backtest" in vis_html
-    assert "Create & Backtest (Disabled)" in vis_html
+    assert 'data-scenario="rules"' not in vis_html
+    assert "scope-strip" in vis_html
+    assert "Arrow connections" in vis_html
 
     console_html = test_client.get("/").text
     assert "Pipeline Flow &amp; Architecture" in console_html
@@ -838,3 +839,69 @@ def test_api_patch_case_includes_contributing_transactions(client) -> None:
         expected_ids = alert["evidence"]["contributing_tx_ids"]
         actual_ids = [tx["tx_id"] for tx in alert["contributing_transactions"]]
         assert actual_ids == expected_ids
+
+
+def test_ruleset_version_auto_bumps_on_create_toggle_delete_and_stamps_evidence(client) -> None:
+    """Verify ruleset_version increments on create, toggle, and delete and stamps alert evidence."""
+    from aml.ruleset import bump_ruleset_version
+
+    test_client, _ = client
+    v0 = test_client.get("/rules").json()["version"]
+    v1 = bump_ruleset_version(v0)
+    v2 = bump_ruleset_version(v1)
+    v3 = bump_ruleset_version(v2)
+
+    created = test_client.post(
+        "/api/rules",
+        json={
+            "name": "Version Bump Wire Watch",
+            "typology": "HIGH_RISK_JURISDICTION",
+            "severity": "HIGH",
+            "logic": "ALL",
+            "conditions": [
+                {"field": "tx_type", "op": "==", "value": "wire"},
+                {"field": "direction", "op": "==", "value": "outbound"},
+                {"field": "country", "op": "in", "value": ["CU"]},
+                {"field": "amount", "op": ">=", "value": 4000},
+            ],
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["ruleset_version"] == v1
+    assert test_client.get("/overview").json()["ruleset_version"] == v1
+    assert test_client.get("/rules").json()["version"] == v1
+    rule_id = created.json()["rule"]["id"]
+
+    toggled = test_client.patch(f"/api/rules/{rule_id}/toggle")
+    assert toggled.status_code == 200
+    assert toggled.json()["ruleset_version"] == v2
+    toggled_hash = toggled.json()["ruleset_hash"]
+
+    ingest_res = test_client.post(
+        "/ingest",
+        json=[
+            {
+                "tx_id": "TX_VER_STAMP_1",
+                "customer_id": "CUST_VER_STAMP_1",
+                "timestamp": "2026-12-14T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "CU",
+                "amount": 5500.0,
+            }
+        ],
+    )
+    assert ingest_res.status_code == 200
+
+    case_id = test_client.get("/cases").json()[0]["case_id"]
+    dossier = test_client.get(f"/cases/{case_id}").json()
+    matched = [a for a in dossier["alerts"] if a["rule_id"] == rule_id]
+    assert len(matched) == 1
+    assert matched[0]["evidence"]["ruleset_version"] == v2
+    assert matched[0]["evidence"]["rule_version"] == 1
+    assert matched[0]["evidence"]["ruleset_hash"] == toggled_hash
+
+    deleted = test_client.delete(f"/api/rules/{rule_id}")
+    assert deleted.status_code == 200
+    assert deleted.json()["ruleset_version"] == v3

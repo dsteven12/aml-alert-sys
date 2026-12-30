@@ -8,6 +8,7 @@ import json
 import math
 import operator
 from pathlib import Path
+import re
 from typing import Any
 
 import yaml
@@ -109,6 +110,18 @@ def compute_ruleset_hash(ruleset: dict[str, Any]) -> str:
     """
     canonical_json = json.dumps(ruleset, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+
+
+def bump_ruleset_version(version: Any) -> str:
+    """Increment the patch segment of a semantic ruleset version string.
+
+    Matches major.minor.patch strings and returns the next patch value; otherwise returns '1.0.1'.
+    """
+    match = re.match(r"^(\d+)\.(\d+)\.(\d+)$", str(version or "").strip())
+    if not match:
+        return "1.0.1"
+    major, minor, patch = (int(part) for part in match.groups())
+    return f"{major}.{minor}.{patch + 1}"
 
 
 def load_ruleset(path: str | Path) -> tuple[dict[str, Any], str]:
