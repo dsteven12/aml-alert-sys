@@ -1,7 +1,6 @@
 """Tests for the synthetic dataset generator and FastAPI Analyst Console."""
 
 from pathlib import Path
-import shutil
 
 from fastapi.testclient import TestClient
 import pytest
@@ -11,12 +10,61 @@ import run_all
 from aml.dataset_generator import generate_dataset
 from aml.engine import AMLEngine
 
+BASELINE_RULES_YAML = """\
+version: "1.0.0"
+
+aggregates:
+  structuring_tx_count_5d:
+    metric: "count"
+    window_days: 5
+    tx_type: "cash_deposit"
+    min_amount: 8000
+    max_amount: 10000
+
+rules:
+  - id: "RULE_STRUCTURING_5D"
+    name: "Cash Structuring (5-Day Rolling)"
+    typology: "STRUCTURING"
+    severity: "HIGH"
+    enabled: true
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "tx_type"
+        op: "=="
+        value: "cash_deposit"
+      - field: "amount"
+        op: ">="
+        value: 8000
+      - field: "amount"
+        op: "<"
+        value: 10000
+      - field: "structuring_tx_count_5d"
+        op: ">="
+        value: 3
+
+  - id: "RULE_HIGH_RISK_JURISDICTION"
+    name: "High-Risk Jurisdiction Transfer"
+    typology: "HIGH_RISK_JURISDICTION"
+    severity: "CRITICAL"
+    enabled: true
+    rule_version: 1
+    logic: "ALL"
+    conditions:
+      - field: "country"
+        op: "in"
+        value: ["IR", "KP", "SY", "MM"]
+      - field: "amount"
+        op: ">="
+        value: 1000
+"""
+
 
 @pytest.fixture()
 def client(tmp_path: Path):
     """Provide an isolated FastAPI TestClient backed by temporary SQLite and rules.yaml files."""
     rules_copy = tmp_path / "rules.yaml"
-    shutil.copyfile("config/rules.yaml", rules_copy)
+    rules_copy.write_text(BASELINE_RULES_YAML, encoding="utf-8")
     app = api.create_app(db_path=tmp_path / "api.db", rules_path=rules_copy)
     with TestClient(app) as test_client:
         yield test_client, rules_copy
@@ -31,10 +79,14 @@ def test_generate_dataset_is_deterministic_and_produces_expected_5000_row_scale(
     assert batch_a == batch_b
 
 
-def test_generate_dataset_triggers_planted_bad_actors_quarantines_and_skips_dupes() -> None:
+def test_generate_dataset_triggers_planted_bad_actors_quarantines_and_skips_dupes(
+    tmp_path: Path,
+) -> None:
     """Verify planted bad actors, near-misses, duplicates, and malformed rows behave accurately."""
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(BASELINE_RULES_YAML, encoding="utf-8")
     batch = generate_dataset(total_rows=5000, seed=42)
-    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    engine = AMLEngine(db_path=":memory:", rules_path=rules_file)
 
     first_run = engine.ingest(batch)
     replay_run = engine.ingest(batch)
@@ -472,6 +524,9 @@ def test_api_serves_system_visuals_and_console_embeds_architecture_tab(client) -
     assert 'data-scenario="rules"' not in vis_html
     assert "scope-strip" in vis_html
     assert "Arrow connections" in vis_html
+    assert "What this block does not do" in vis_html
+    assert "conn-detail" in vis_html
+    assert '<details class="conn-item">' in vis_html
 
     console_html = test_client.get("/").text
     assert "Pipeline Flow &amp; Architecture" in console_html
@@ -928,3 +983,128 @@ def test_api_cases_sorts_by_severity_earliest_opened_and_flagged_volume(client) 
     html = test_client.get("/").text
     assert "FinCEN 30-day SLA" in html
     assert "case-sort-note" in html
+
+
+def test_api_test_summary_reports_live_counts_and_reflects_new_tests(tmp_path: Path) -> None:
+    """Verify GET /api/test-summary reports live test counts and updates when new tests are added."""
+    rules_copy = tmp_path / "rules.yaml"
+    rules_copy.write_text(BASELINE_RULES_YAML, encoding="utf-8")
+
+    app = api.create_app(db_path=tmp_path / "real.db", rules_path=rules_copy)
+    with TestClient(app) as real_client:
+        res = real_client.get("/api/test-summary")
+        assert res.status_code == 200
+        data = res.json()
+        for key in ("total_tests", "test_files", "engine_tests", "api_ui_tests", "other_tests", "files"):
+            assert key in data
+        assert data["total_tests"] == data["engine_tests"] + data["api_ui_tests"] + data["other_tests"]
+        assert data["test_files"] >= 2
+        assert data["engine_tests"] >= 20
+        assert data["api_ui_tests"] >= 30
+
+    custom_tests = tmp_path / "custom_tests"
+    custom_tests.mkdir()
+    (custom_tests / "test_engine.py").write_text("def test_one():\n    pass\n", encoding="utf-8")
+    (custom_tests / "test_api_and_generator.py").write_text(
+        "def test_a():\n    pass\n\ndef test_b():\n    pass\n",
+        encoding="utf-8",
+    )
+
+    app2 = api.create_app(db_path=tmp_path / "custom.db", rules_path=rules_copy, tests_dir=custom_tests)
+    with TestClient(app2) as custom_client:
+        first = custom_client.get("/api/test-summary").json()
+        assert first["total_tests"] == 3
+        assert first["engine_tests"] == 1
+        assert first["api_ui_tests"] == 2
+        assert first["other_tests"] == 0
+        assert first["test_files"] == 2
+
+        (custom_tests / "test_engine.py").write_text(
+            "def test_one():\n    pass\n\ndef test_two():\n    pass\n",
+            encoding="utf-8",
+        )
+        (custom_tests / "test_extra.py").write_text(
+            "def test_extra_case():\n    pass\n",
+            encoding="utf-8",
+        )
+
+        second = custom_client.get("/api/test-summary").json()
+        assert second["total_tests"] == 5
+        assert second["engine_tests"] == 2
+        assert second["api_ui_tests"] == 2
+        assert second["other_tests"] == 1
+        assert second["test_files"] == 3
+
+
+def test_system_visuals_includes_test_architecture_tab_and_live_test_sync(client) -> None:
+    """Verify /system-visuals exposes the Test Architecture tab with three pills and live sync."""
+    test_client, _ = client
+    vis_res = test_client.get("/system-visuals")
+    assert vis_res.status_code == 200
+    vis_html = vis_res.text
+
+    assert 'data-scenario="tests"' in vis_html
+    assert "2. Test Architecture" in vis_html
+    assert "Full Verification Gate" in vis_html
+    assert "Engine Unit Suite" in vis_html
+    assert "API & UI Contract Suite" in vis_html
+    assert "/api/test-summary" in vis_html
+    assert "Isolated Test Sandbox" in vis_html
+    assert "Production State (Never Touched)" in vis_html
+
+    for node_label in (
+        "CLI Startup Gate",
+        "Pytest Runner",
+        "Pytest Fixtures",
+        "Seed 42 Generator",
+        "Engine Unit Suite",
+        "API & UI Contract Suite",
+        "Temp SQLite & YAML",
+        "Prod DB & Rules Guard",
+    ):
+        assert node_label in vis_html
+
+    for tel_label in ("TOTAL TESTS", "TEST FILES", "ISOLATION", "SMOKE BATCH", "SERVE GATE"):
+        assert tel_label in vis_html
+
+
+def test_system_visuals_has_variant_briefs_and_collapsed_defaults(client) -> None:
+    """Verify /system-visuals shows path difference briefs and defaults left and bottom panels collapsed."""
+    test_client, _ = client
+    vis_res = test_client.get("/system-visuals")
+    assert vis_res.status_code == 200
+    vis_html = vis_res.text
+
+    assert 'id="variant-brief"' in vis_html
+    assert "Unlike CLI Verifier" in vis_html
+    assert "Stops at Quarantine" in vis_html
+    assert "Stops at the SQLite Ledger" in vis_html
+    assert "Bypasses the CLI gate" in vis_html
+
+    assert 'class="workspace palette-collapsed" id="workspace-grid"' in vis_html
+    assert "paletteCollapsed: true" in vis_html
+    assert 'id="btn-toggle-palette"' in vis_html
+    assert "Show Left" in vis_html
+
+    assert 'class="bottom-drawer collapsed" id="bottom-drawer"' in vis_html
+    assert 'id="btn-toggle-bottom"' in vis_html
+    assert "Show KPIs &amp; Scope" in vis_html
+    assert "Hide KPIs & Scope" in vis_html
+
+
+def test_system_visuals_edges_are_clickable_with_why_useful_and_without_it(client) -> None:
+    """Verify arrow pills are clickable and explain why each connection is useful and what breaks without it."""
+    test_client, _ = client
+    vis_res = test_client.get("/system-visuals")
+    assert vis_res.status_code == 200
+    vis_html = vis_res.text
+
+    assert "data-edge-id=" in vis_html
+    assert "selectedEdgeId" in vis_html
+    assert "Why it is useful" in vis_html
+    assert "What breaks without it" in vis_html
+    assert "whyUseful:" in vis_html
+    assert "withoutIt:" in vis_html
+    assert "edge-pill" in vis_html
+    assert "RLock" in vis_html and "database is locked" in vis_html
+    assert "REST JSON" in vis_html and "raw Python tracebacks" in vis_html

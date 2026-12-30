@@ -3,6 +3,7 @@
 Provides create_app(db_path, rules_path) with lifespan cleanup and uniform JSON error responses.
 """
 
+import ast
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
@@ -20,6 +21,7 @@ from aml.ruleset import VALID_SEVERITIES, bump_ruleset_version, validate_ruleset
 
 STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
 SYSTEM_VISUALS = Path(__file__).parent / "docs" / "system-visuals.html"
+TESTS_DIR = Path(__file__).parent / "tests"
 
 COUNTRY_LABELS = {
     "IR": "Iran (IR)",
@@ -301,15 +303,57 @@ def _attach_contributing_transactions(engine: AMLEngine, dossier: dict[str, Any]
     return dossier
 
 
+def _collect_test_summary(tests_dir: Path) -> dict[str, Any]:
+    """Count pytest test functions across test_*.py files without importing or executing them."""
+    engine_tests = 0
+    api_ui_tests = 0
+    other_tests = 0
+    files: list[dict[str, Any]] = []
+
+    test_paths = sorted(tests_dir.glob("test_*.py")) if tests_dir.exists() else []
+    for path in test_paths:
+        count = 0
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            tree = None
+        if tree is not None:
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+                    count += 1
+                elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+                    for member in node.body:
+                        if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name.startswith("test_"):
+                            count += 1
+        files.append({"file": path.name, "count": count})
+        if path.name == "test_engine.py":
+            engine_tests += count
+        elif path.name == "test_api_and_generator.py":
+            api_ui_tests += count
+        else:
+            other_tests += count
+
+    return {
+        "total_tests": engine_tests + api_ui_tests + other_tests,
+        "test_files": len(files),
+        "engine_tests": engine_tests,
+        "api_ui_tests": api_ui_tests,
+        "other_tests": other_tests,
+        "files": files,
+    }
+
+
 def create_app(
     db_path: str | Path = "aml.db",
     rules_path: str | Path = "config/rules.yaml",
+    tests_dir: str | Path | None = None,
 ) -> FastAPI:
     """Create the FastAPI application wired to an isolated AMLEngine instance.
 
     Closes the SQLite connection on shutdown via lifespan and maps CaseNotFound (404) before ValueError (400).
     """
     resolved_rules = Path(rules_path)
+    resolved_tests_dir = Path(tests_dir) if tests_dir is not None else TESTS_DIR
     engine = AMLEngine(db_path=db_path, rules_path=resolved_rules)
 
     @asynccontextmanager
@@ -350,6 +394,10 @@ def create_app(
         if SYSTEM_VISUALS.exists():
             return HTMLResponse(SYSTEM_VISUALS.read_text(encoding="utf-8"))
         return HTMLResponse("<html><body><h1>System Visuals Not Found</h1></body></html>", status_code=404)
+
+    @app.get("/api/test-summary")
+    def get_test_summary() -> dict[str, Any]:
+        return _collect_test_summary(resolved_tests_dir)
 
     @app.get("/overview")
     def get_overview() -> dict[str, Any]:
