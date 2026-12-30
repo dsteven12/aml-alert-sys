@@ -905,3 +905,26 @@ def test_ruleset_version_auto_bumps_on_create_toggle_delete_and_stamps_evidence(
     deleted = test_client.delete(f"/api/rules/{rule_id}")
     assert deleted.status_code == 200
     assert deleted.json()["ruleset_version"] == v3
+
+
+def test_api_cases_sorts_by_severity_earliest_opened_and_flagged_volume(client) -> None:
+    """Verify GET /cases orders ties by flagged_volume DESC and UI displays FinCEN 30-day SLA sort note."""
+    test_client, _ = client
+    test_client.post("/ingest/synthetic")
+
+    cases = test_client.get("/cases").json()
+    assert len(cases) >= 2
+
+    sev_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+    for prev, curr in zip(cases, cases[1:]):
+        prev_sev = sev_rank.get(prev["severity"], 0)
+        curr_sev = sev_rank.get(curr["severity"], 0)
+        assert prev_sev >= curr_sev
+        if prev_sev == curr_sev:
+            assert prev["created_at"] <= curr["created_at"]
+            if prev["created_at"] == curr["created_at"]:
+                assert prev["flagged_volume"] >= curr["flagged_volume"]
+
+    html = test_client.get("/").text
+    assert "FinCEN 30-day SLA" in html
+    assert "case-sort-note" in html

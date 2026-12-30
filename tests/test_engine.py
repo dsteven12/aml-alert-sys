@@ -834,3 +834,137 @@ rules:
     assert existing_result["new_hits"] == 0
     assert existing_result["dropped_hits"] == 0
     engine.close()
+
+
+def test_list_cases_sorts_by_severity_earliest_opened_then_flagged_volume() -> None:
+    """Verify list_cases orders severity DESC, created_at ASC, flagged_volume DESC."""
+    engine = AMLEngine(db_path=":memory:", rules_path="config/rules.yaml")
+    engine.ingest(
+        [
+            {
+                "tx_id": "TX_SORT_CRIT",
+                "customer_id": "CUST_CRIT_NEW",
+                "timestamp": "2026-12-15T10:00:00Z",
+                "tx_type": "wire",
+                "direction": "outbound",
+                "channel": "online",
+                "country": "IR",
+                "amount": 1500.0,
+            },
+            # CUST_HIGH_OLD (oldest HIGH case, smaller volume)
+            {
+                "tx_id": "TX_SORT_HO1",
+                "customer_id": "CUST_HIGH_OLD",
+                "timestamp": "2026-12-01T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8100.0,
+            },
+            {
+                "tx_id": "TX_SORT_HO2",
+                "customer_id": "CUST_HIGH_OLD",
+                "timestamp": "2026-12-01T11:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8100.0,
+            },
+            {
+                "tx_id": "TX_SORT_HO3",
+                "customer_id": "CUST_HIGH_OLD",
+                "timestamp": "2026-12-01T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8100.0,
+            },
+            # CUST_HIGH_NEW_BIG (newer HIGH case, higher flagged volume)
+            {
+                "tx_id": "TX_SORT_HB1",
+                "customer_id": "CUST_HIGH_NEW_BIG",
+                "timestamp": "2026-12-10T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9500.0,
+            },
+            {
+                "tx_id": "TX_SORT_HB2",
+                "customer_id": "CUST_HIGH_NEW_BIG",
+                "timestamp": "2026-12-10T11:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9500.0,
+            },
+            {
+                "tx_id": "TX_SORT_HB3",
+                "customer_id": "CUST_HIGH_NEW_BIG",
+                "timestamp": "2026-12-10T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 9500.0,
+            },
+            # CUST_HIGH_NEW_SMALL (same created_at as BIG, lower flagged volume)
+            {
+                "tx_id": "TX_SORT_HS1",
+                "customer_id": "CUST_HIGH_NEW_SMALL",
+                "timestamp": "2026-12-10T10:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8200.0,
+            },
+            {
+                "tx_id": "TX_SORT_HS2",
+                "customer_id": "CUST_HIGH_NEW_SMALL",
+                "timestamp": "2026-12-10T11:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8200.0,
+            },
+            {
+                "tx_id": "TX_SORT_HS3",
+                "customer_id": "CUST_HIGH_NEW_SMALL",
+                "timestamp": "2026-12-10T12:00:00Z",
+                "tx_type": "cash_deposit",
+                "direction": "inbound",
+                "channel": "branch",
+                "country": "US",
+                "amount": 8200.0,
+            },
+        ]
+    )
+    engine.conn.execute(
+        "UPDATE cases SET created_at = '2026-12-15T10:00:00+00:00' WHERE customer_id = 'CUST_CRIT_NEW'"
+    )
+    engine.conn.execute(
+        "UPDATE cases SET created_at = '2026-12-01T10:00:00+00:00' WHERE customer_id = 'CUST_HIGH_OLD'"
+    )
+    engine.conn.execute(
+        "UPDATE cases SET created_at = '2026-12-10T10:00:00+00:00' WHERE customer_id IN ('CUST_HIGH_NEW_BIG', 'CUST_HIGH_NEW_SMALL')"
+    )
+    engine.conn.commit()
+
+    queue = engine.list_cases()
+
+    assert [c["customer_id"] for c in queue] == [
+        "CUST_CRIT_NEW",
+        "CUST_HIGH_OLD",
+        "CUST_HIGH_NEW_BIG",
+        "CUST_HIGH_NEW_SMALL",
+    ]
+    assert all("flagged_volume" in c for c in queue)
+    assert queue[2]["flagged_volume"] > queue[3]["flagged_volume"]
+    engine.close()

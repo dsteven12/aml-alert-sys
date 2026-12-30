@@ -311,9 +311,10 @@ class AMLEngine:
             return ratio_value, contributing_ids
 
     def list_cases(self, status: str | None = None, severity: str | None = None) -> list[dict[str, Any]]:
-        """List investigation cases ranked by severity (CRITICAL first) and creation time.
+        """List investigation cases ranked by severity, earliest opened, and flagged volume.
 
-        Supports optional status and severity filters and includes per-case alert_count.
+        Orders CRITICAL cases first, then earliest created_at (FinCEN 30-day SAR SLA),
+        then highest flagged_volume. Supports optional status and severity filters.
         """
         with self.lock:
             clauses: list[str] = []
@@ -327,9 +328,13 @@ class AMLEngine:
 
             where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             sql = f"""
-                SELECT c.*, COUNT(a.alert_id) AS alert_count
+                SELECT
+                    c.*,
+                    COUNT(a.alert_id) AS alert_count,
+                    COALESCE(SUM(t.amount), 0.0) AS flagged_volume
                 FROM cases c
                 LEFT JOIN alerts a ON a.case_id = c.case_id
+                LEFT JOIN transactions t ON t.tx_id = a.tx_id
                 {where_sql}
                 GROUP BY c.case_id
                 ORDER BY
@@ -339,7 +344,9 @@ class AMLEngine:
                         WHEN 'MEDIUM' THEN 2
                         ELSE 1
                     END DESC,
-                    c.created_at DESC
+                    c.created_at ASC,
+                    flagged_volume DESC,
+                    c.case_id ASC
             """
             return [dict(row) for row in self.conn.execute(sql, params).fetchall()]
 
