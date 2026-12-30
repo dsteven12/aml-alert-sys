@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>aml-alert-system_v2 — Interactive System Visuals</title>
+  <title>aml-alert-sys — Interactive System Visuals</title>
   <style>
     :root {
       --bg: #faf7f2;
@@ -402,7 +402,7 @@
   <div class="shell">
     <header class="topbar">
       <div class="brand">
-        <span>aml-alert-system_v2 System Visuals</span>
+        <span>aml-alert-sys System Visuals</span>
         <div class="pill-group" id="scenario-pills">
           <button type="button" class="pill-btn" data-scenario="arch">0. Full Architecture</button>
           <button type="button" class="pill-btn active" data-scenario="dataflow">1. UI → Backend Flow</button>
@@ -486,7 +486,7 @@
 
     const SCENARIOS = {
       arch: {
-        title: "Full System Architecture (aml-alert-system_v2)",
+        title: "Full System Architecture (aml-alert-sys)",
         summary: "Shows all 9 built modules across the core AML engine, Rule Builder, Backtesting, and Case Queue.",
         defaultView: { x: 0, y: 10, w: 1300, h: 500 },
         boundaries: [
@@ -745,7 +745,7 @@
         ]
       },
       tests: {
-        title: "Test Architecture & Verification Gate (aml-alert-system_v2)",
+        title: "Test Architecture & Verification Gate (aml-alert-sys)",
         summary: "Traces how run_all.py, pytest fixtures, and isolated temporary stores verify compliance invariants without touching production files.",
         defaultView: { x: 0, y: 10, w: 1260, h: 525 },
         boundaries: [
