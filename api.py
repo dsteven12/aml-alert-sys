@@ -16,7 +16,7 @@ import yaml
 
 from aml.dataset_generator import generate_dataset
 from aml.engine import AMLEngine, CaseNotFound
-from aml.ruleset import VALID_SEVERITIES, validate_ruleset
+from aml.ruleset import VALID_SEVERITIES, bump_ruleset_version, validate_ruleset
 
 STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
 SYSTEM_VISUALS = Path(__file__).parent / "docs" / "system-visuals.html"
@@ -399,10 +399,17 @@ def create_app(
                     break
             if target_rule is None:
                 return _error(404, "Not Found", f"Rule not found: {rule_id}")
+            raw["version"] = bump_ruleset_version(raw.get("version"))
             validate_ruleset(raw)
             resolved_rules.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
             engine.reload_rules()
-            return JSONResponse({"rule": target_rule, "ruleset_hash": engine.ruleset_hash})
+            return JSONResponse(
+                {
+                    "rule": target_rule,
+                    "ruleset_version": raw["version"],
+                    "ruleset_hash": engine.ruleset_hash,
+                }
+            )
 
     @app.post("/api/rules", status_code=201)
     def create_rule(payload: dict[str, Any] = Body(...)) -> JSONResponse:
@@ -415,12 +422,17 @@ def create_app(
             new_rule = _validate_new_rule_payload(payload, existing_ids)
             raw.setdefault("rules", []).append(new_rule)
 
-            # 3. Run full ruleset gatekeeper validation before writing YAML and updating hash.
+            # 3. Run full ruleset gatekeeper validation before writing YAML and updating version/hash.
+            raw["version"] = bump_ruleset_version(raw.get("version"))
             validate_ruleset(raw)
             resolved_rules.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
             engine.reload_rules()
             return JSONResponse(
-                {"rule": new_rule, "ruleset_hash": engine.ruleset_hash},
+                {
+                    "rule": new_rule,
+                    "ruleset_version": raw["version"],
+                    "ruleset_hash": engine.ruleset_hash,
+                },
                 status_code=201,
             )
 
@@ -441,10 +453,17 @@ def create_app(
             if len(remaining) == len(rules):
                 return _error(404, "Not Found", f"Rule not found: {rule_id}")
             raw["rules"] = remaining
+            raw["version"] = bump_ruleset_version(raw.get("version"))
             validate_ruleset(raw)
             resolved_rules.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
             engine.reload_rules()
-            return JSONResponse({"deleted": rule_id, "ruleset_hash": engine.ruleset_hash})
+            return JSONResponse(
+                {
+                    "deleted": rule_id,
+                    "ruleset_version": raw["version"],
+                    "ruleset_hash": engine.ruleset_hash,
+                }
+            )
 
     @app.post("/api/backtest")
     def run_backtest(payload: dict[str, Any] | None = Body(default=None)) -> JSONResponse:
